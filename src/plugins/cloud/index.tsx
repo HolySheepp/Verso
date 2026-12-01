@@ -22,7 +22,7 @@ import { ProjectsDialog } from './ProjectsDialog';
 import { SrcUpdateCloud, openSrcUpdate } from './SrcUpdateCloud';
 import { beforeExit, rowHook, tabHook } from '../hooks';
 import type { VersoPlugin } from '../registry';
-import { builtinClient, errText, insertCol, login, loginStatus, logout, meta, readLooks, readLooksMany, readTabs, sidOf } from './api';
+import { builtinClient, useRate, errText, insertCol, login, loginStatus, logout, meta, readLooks, readLooksMany, readTabs, sidOf } from './api';
 import { allSheets, loadConfig, setConfig, toFields, toFieldMap, useCloud, type CloudSheet, type CloudTab } from './config';
 import { saveCachesNow, previewKeys, removedNow, setRemoved, rememberPos, isVersoTab, convertVersoTab, removeRows, tabRemove, rowOp, tabRename, tabDelete, tabInsert, currentSid, enterCloud, flushAll, pickShown, putSheet, refreshAll, removeSheet, resolveConflict, setSkill, watchStore } from './sync';
 
@@ -115,15 +115,18 @@ function SyncButton() {
   const last = useCloud((s) => s.lastSync);
   const error = useCloud((s) => s.syncError);
   const unsynced = useCloud((s) => s.unsynced);
+  // 被 Google 限流：等待中顯示驚嘆號（滑鼠停留顯示那段提示），重試時照常轉圈
+  const rate = useRate();
   if (!isCloud) return null;
   // 只有圖示（寬度固定，旁邊的 AI 按鈕不會被擠開）：雲朵上是循環箭頭（有還沒同步的變更、同步中會轉）或勾勾（都同步好了）
   const label = syncing ? tx('cloud.syncing') : tx('cloud.sync');
-  const title = error || (last ? label + tx('common.colon') + tx('cloud.lastSync', { time: new Date(last).toLocaleTimeString() }) : label);
-  const done = !syncing && !unsynced && !!last && !error;
+  const title = rate.wait || error || (last ? label + tx('common.colon') + tx('cloud.lastSync', { time: new Date(last).toLocaleTimeString() }) : label);
+  const waiting = !!rate.wait && !rate.trying;
+  const done = !syncing && !unsynced && !!last && !error && !rate.wait;
   return (
     <button type="button" className="ib" title={title} aria-label={label} disabled={syncing} onClick={() => { retryTmWrite(); void refreshAll(false); }}
       style={{ width: 34, height: 34, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'var(--btn)', border: '1px solid ' + (error ? 'var(--errtx)' : 'var(--line3)'), borderRadius: 8, color: error ? 'var(--errtx)' : 'var(--text2)' }}>
-      <IconCloudSync done={done} spin={syncing} />
+      <IconCloudSync done={done} spin={(syncing && !waiting) || rate.trying} alert={waiting} />
     </button>
   );
 }
@@ -187,11 +190,13 @@ const REQUIRED: ColKey[] = ['id', 'speaker', 'src'];
 interface Draft extends DraftSheet { gid: number; extras: { name: string; col: number }[]; removedTab?: boolean; restore: string[] }
 
 /** 同步按鈕的圖示：雲朵，上面是循環箭頭（spin：轉圈）或勾勾（done） */
-function IconCloudSync({ done, spin }: { done: boolean; spin: boolean }) {
+function IconCloudSync({ done, spin, alert }: { done: boolean; spin: boolean; alert?: boolean }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.7 4.7 0 0 0 7 18.5z" />
-      {done
+      {alert
+        ? <><path d="M12 10.4v3.2" strokeWidth="2" /><path d="M12 16.1v.01" strokeWidth="2.4" /></>
+        : done
         ? <path d="M9.4 13.6l1.9 1.9 3.6-3.8" strokeWidth="2" />
         : (
           <g style={spin ? { transformOrigin: '12px 13.6px', animation: 'verso-spin 0.9s linear infinite' } : undefined}>

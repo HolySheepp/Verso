@@ -16,6 +16,15 @@ interface Picks {
 export const usePicks = create<Picks>(() => ({ uid: '' }));
 /** 現在有沒有按住 Ctrl（按住時才把其他框選的範圍畫出來） */
 export const useCtrlHeld = create<boolean>(() => false);
+/** 現在焦點在哪個元素（id）：焦點一換到別的框（例如按下滑鼠開始拖選），前一個框選的範圍馬上畫出來 */
+export const useFocusId = create<string>(() => (typeof document !== 'undefined' ? document.activeElement?.id ?? '' : ''));
+if (typeof document !== 'undefined') {
+  const f = () => { const id = document.activeElement?.id ?? ''; if (useFocusId.getState() !== id) useFocusId.setState(id, true); };
+  document.addEventListener('focusin', f, true);
+  document.addEventListener('focusout', () => setTimeout(f, 0), true);
+  // 按下滑鼠換框時也看一次（焦點在按下之後才換過去）
+  window.addEventListener('mousedown', () => setTimeout(f, 0), true);
+}
 
 // 選取時有沒有按住 Ctrl（滑鼠、鍵盤選取都看最近一次的狀態）
 let ctrl = false;

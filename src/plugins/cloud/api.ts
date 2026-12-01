@@ -1,21 +1,38 @@
 // 跟 Google 打交道：登入在桌面外殼（src-tauri/src/plugins/cloud），這裡只組請求、整理結果
 import { invoke } from '@tauri-apps/api/core';
+import { create } from 'zustand';
 import { tx } from '../../i18n';
 import { colName } from '../../model/importSel';
 import { showToast } from '../../state/store';
 
+/** 被 Google 限流時：wait 是等待中的提示（同步按鈕顯示驚嘆號，滑鼠停留顯示這段），trying 是正在重試（同步按鈕轉圈） */
+export const useRate = create<{ wait: string; trying: boolean }>(() => ({ wait: '', trying: false }));
+/** 這一波限流已經提示過了：之後的重試不再跳提示，等到有一次成功才算結束 */
+let rateToasted = false;
+
 /**
  * 呼叫 Google Sheets API（path 接在 spreadsheets/ 後面）。
- * 每分鐘的請求次數用完了（很大的檔案、很多人同時用）：提示一下，等一陣子自動重試，最多等一分多鐘（Google 的上限是照每分鐘算的）
+ * 每分鐘的請求次數用完了（很大的檔案、很多人同時用）：第一次提示一下，之後在背景一直等一陣子再重試，直到成功（Google 的上限是照每分鐘算的）
  */
 const RATE_WAIT = [5, 10, 20, 30];
 const call = async <T = unknown>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> => {
   for (let k = 0; ; k++) {
-    try { return await invoke<T>('cloud_api', { method, path, body: body ?? null }); }
-    catch (e) {
-      if (String(e) !== 'rate-limited' || k >= RATE_WAIT.length) throw e;
-      showToast(tx('cloud.rateWait', { s: RATE_WAIT[k] }), { warn: true });
-      await new Promise((r) => setTimeout(r, RATE_WAIT[k] * 1000));
+    if (useRate.getState().wait && !useRate.getState().trying) useRate.setState({ trying: true });
+    try {
+      const out = await invoke<T>('cloud_api', { method, path, body: body ?? null });
+      if (useRate.getState().wait) useRate.setState({ wait: '', trying: false });
+      rateToasted = false;
+      return out;
+    } catch (e) {
+      if (String(e) !== 'rate-limited') {
+        if (useRate.getState().wait) useRate.setState({ wait: '', trying: false });
+        throw e;
+      }
+      const s = RATE_WAIT[Math.min(k, RATE_WAIT.length - 1)];
+      const msg = tx('cloud.rateWait', { s });
+      if (!rateToasted) { rateToasted = true; showToast(msg, { warn: true }); }
+      useRate.setState({ wait: msg, trying: false });
+      await new Promise((r) => setTimeout(r, s * 1000));
     }
   }
 };
