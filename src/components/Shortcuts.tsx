@@ -284,8 +284,8 @@ export function Shortcuts() {
         case 'newline': {
           const ta = el as HTMLTextAreaElement | null;
           if (!ta || ta.readOnly) break;
-          // 修改框：當成打字，才會算進修改
-          if (ta.id === 'verso-edit') { document.execCommand('insertText', false, '\n'); break; }
+          // 當成打字插入：才會進復原記錄（Ctrl+Z / Ctrl+Y），修改框也才會算進修改
+          if (document.execCommand('insertText', false, '\n') || ta.id === 'verso-edit') break;
           ta.setRangeText('\n', ta.selectionStart, ta.selectionEnd, 'end');
           if (ta.id === 'verso-target') s.updateEntry({ tgt: ta.value });
           else s.updateEntry({ src: ta.value });
