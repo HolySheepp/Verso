@@ -1,8 +1,8 @@
 import { tx } from '../i18n';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { currentProjectOf, termTarget, useStore } from '../state/store';
 import { DictPicker, NEW, ProjectPicker, firstDict, nameError, picked } from './Pickers';
-import { PasteBox, type BoxSel, type ScrollSync } from './PasteBox';
+import { PasteBox, PasteGrid, type BoxSel } from './PasteBox';
 import { dragWindow } from './windowDrag';
 import { handleUndoKeys, useUndoable } from './useUndo';
 import { alignGrow, fitsRows, pasteColumns, type Col } from '../model/paste';
@@ -25,9 +25,8 @@ export function DictPasteDialog() {
   // 在方框裡改長了一欄：其他欄補空白行，三欄一樣長
   const setCol = (k: 'src' | 'tgt' | 'note') => (c: Col | null) => cols.commit({ ...cols.current.current, ...alignGrow(cols.current.current, k, c) });
   const setSrc = setCol('src'), setTgt = setCol('tgt'), setNote = setCol('note');
-  // 最後永遠留一行空白（沒貼時 20 行），三個方框一起捲動
+  // 最後永遠留一行空白（沒貼時 20 行）
   const tailRows = Math.max(20, Math.max(src?.rows.length ?? 0, tgt?.rows.length ?? 0, note?.rows.length ?? 0) + 1);
-  const sync = useMemo<ScrollSync>(() => new Set(), [open]);
   const [selRow, setSelRow] = useState<{ key: string; sel: BoxSel } | null>(null);
 
   useEffect(() => {
@@ -87,14 +86,14 @@ export function DictPasteDialog() {
             <label htmlFor="verso-dict-target" style={{ width: 28, fontSize: fz(12), color: 'var(--text2)', flexShrink: 0 }}>{tx('dictpaste.005')}</label>
             <DictPicker id="verso-dict-target" focus={projSel !== NEW} project={projName} sel={target} newName={newName} onSel={setTarget} onNewName={setNewName} width={180} />
           </div>
-          <div style={{ flexGrow: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-            <PasteBox label={tx('dictpaste.006')} col={src} minRows={tailRows} sync={sync} onChange={setSrc} onPaste={(v, st) => spread('src', v, st)}
+          <PasteGrid columns="1fr 1fr 1fr" style={{ flexGrow: 1 }}>
+            <PasteBox label={tx('dictpaste.006')} col={src} minRows={tailRows} onChange={setSrc} onPaste={(v, st) => spread('src', v, st)}
               selected={selRow?.key === 'src' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'src', sel })} />
-            <PasteBox label={tx('dictpaste.007')} col={tgt} minRows={tailRows} sync={sync} onChange={setTgt} onPaste={(v, st) => spread('tgt', v, st)}
+            <PasteBox label={tx('dictpaste.007')} col={tgt} minRows={tailRows} onChange={setTgt} onPaste={(v, st) => spread('tgt', v, st)}
               selected={selRow?.key === 'tgt' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'tgt', sel })} />
-            <PasteBox label={tx('pastecol.004')} col={note} minRows={tailRows} sync={sync} onChange={setNote} onPaste={(v, st) => spread('note', v, st)}
+            <PasteBox label={tx('pastecol.004')} col={note} minRows={tailRows} onChange={setNote} onPaste={(v, st) => spread('note', v, st)}
               selected={selRow?.key === 'note' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'note', sel })} />
-          </div>
+          </PasteGrid>
         </div>
 
         <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 20px 16px', borderTop: '1px solid var(--line)' }}>

@@ -110,6 +110,9 @@ textarea[data-hist="1"]:focus{border-color:var(--accent) !important}
 .side-hb{flex-shrink:0}
 [data-tauri-drag-region]{-webkit-user-select:none;user-select:none}
 .paste-box:focus-within{border-color:var(--accent) !important}
+.pb-body:focus-within>.pb-frame{border-color:var(--accent) !important}
+.pb-frame[data-colsel]{border-color:var(--accent) !important;background:color-mix(in srgb,var(--accent) 6%,var(--bg0)) !important}
+.pb-strip::-webkit-scrollbar-thumb{border-color:var(--bg0)}
 .switch{appearance:none;-webkit-appearance:none;flex-shrink:0;width:34px;height:20px;margin:0;border-radius:10px;background:var(--line5);position:relative;cursor:pointer;transition:background 150ms}
 .switch::after{content:'';position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#ffffff;transition:transform 150ms}
 .switch:checked{background:var(--primary)}

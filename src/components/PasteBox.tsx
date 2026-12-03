@@ -1,5 +1,5 @@
 import { tx } from '../i18n';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { readColumns } from '../model/clipboard';
 import { hasTooLongCell, MAX_CELL_CHARS, tooLongMsg } from '../model/names';
 import { showToast } from '../state/store';
@@ -31,14 +31,55 @@ interface Props {
   required?: boolean;
   /** 至少顯示幾行（不夠的補空白行，可以直接編輯）；沒給時，還沒貼的欄放 20 行 */
   minRows?: number;
-  /** 同一組的方框一起捲動 */
-  sync?: ScrollSync;
-  /** 一打開就捲到最下面 */
+  /** 一打開就捲到最下面（放在 PasteGrid 裡時由 PasteGrid 決定） */
   atBottom?: boolean;
 }
 
-/** 一起捲動的一組方框 */
-export type ScrollSync = Set<HTMLDivElement>;
+/** 標題列的高度（標題 22 + 間距 6）：放在 PasteGrid 裡時，標題固定在上面，方框的外框從這裡開始 */
+const HEAD = 28;
+/** 方框內容上下的留白（含 1px 外框） */
+const PAD = 7;
+/** 在 PasteGrid 裡每一行固定的高度：各欄字體不同也一樣高，捲到多下面都對齊 */
+const GRID_ROW = 25;
+
+interface Grid { top: number; h: number; atBottom: boolean; toBottom(): void; strips: Set<HTMLDivElement>; follow(el: HTMLDivElement): void }
+const GridCtx = createContext<Grid | null>(null);
+
+/**
+ * 一起捲動的一組方框：所有欄放在同一個捲動區裡，一定對齊。
+ * 每欄右邊各有一條捲動條，拖哪一條都一樣（同一個捲動位置）。
+ */
+export function PasteGrid({ columns, atBottom = false, style, children }: { columns: string; atBottom?: boolean; style?: CSSProperties; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, h: 600 });
+  const strips = useMemo(() => new Set<HTMLDivElement>(), []);
+  const toBottom = () => { const el = ref.current; if (el) { el.scrollTop = el.scrollHeight; setView((v) => ({ ...v, top: el.scrollTop })); } };
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const fit = () => { el.style.setProperty('--pg-h', el.clientHeight + 'px'); setView((v) => (v.h === el.clientHeight ? v : { ...v, h: el.clientHeight })); };
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    fit();
+    if (atBottom) toBottom();
+    return () => ro.disconnect();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const onScroll = () => {
+    const el = ref.current!;
+    setView((v) => (v.top === el.scrollTop ? v : { ...v, top: el.scrollTop }));
+    for (const s of strips) if (Math.abs(s.scrollTop - el.scrollTop) > 1) s.scrollTop = el.scrollTop;
+  };
+  // 拖了某一欄的捲動條：整個捲動區跟著捲（其他欄的捲動條再跟著捲動區）
+  const follow = (s: HTMLDivElement) => { const el = ref.current; if (el && Math.abs(el.scrollTop - s.scrollTop) > 1) el.scrollTop = s.scrollTop; };
+  const ctx = useMemo<Grid>(() => ({ top: view.top, h: view.h, atBottom, toBottom, strips, follow }), [view, atBottom]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div style={{ ...style, minHeight: 0, overflowX: 'auto', overflowY: 'hidden', display: 'flex' }}>
+      <div ref={ref} className="no-scrollbar" onScroll={onScroll}
+        style={{ flexGrow: 1, minWidth: 'min-content', overflowY: 'auto', overflowX: 'hidden', display: 'grid', gridTemplateColumns: columns, gridTemplateRows: 'auto 1fr', columnGap: 12 }}>
+        <GridCtx.Provider value={ctx}>{children}</GridCtx.Provider>
+      </div>
+    </div>
+  );
+}
 
 interface Menu { x: number; y: number }
 
@@ -68,9 +109,10 @@ const toTsv = (rows: string[]) => rows.map((r) => (/[\n\t"]/.test(r) ? `"${r.rep
  * 傳進來的函式每次都是新的，所以不比較它們（它們用的都是會拿最新狀態的寫法）。
  */
 export const PasteBox = memo(PasteBoxImpl, (a, b) =>
-  a.label === b.label && a.col === b.col && a.selected === b.selected && a.fontSlot === b.fontSlot && a.required === b.required && a.minRows === b.minRows && a.sync === b.sync);
+  a.label === b.label && a.col === b.col && a.selected === b.selected && a.fontSlot === b.fontSlot && a.required === b.required && a.minRows === b.minRows);
 
-function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, onSelect, fontSlot, required, minRows, sync, atBottom }: Props) {
+function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, onSelect, fontSlot, required, minRows, atBottom }: Props) {
+  const g = useContext(GridCtx);
   // 還沒貼：顯示 20 行空白；有給 minRows 時補到那麼多行。補上的行跟一般的行一樣操作，改了之後才變成真的
   const realN = real?.rows.length ?? 0;
   const want = minRows ?? (real ? 0 : BLANK_ROWS);
@@ -84,24 +126,33 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
   const [boxW, setBoxW] = useState(0);
   // 只畫畫面附近的行：行高量第一行，捲動位置、方框高度變了才重算
   const [view, setView] = useState({ top: 0, h: 600 });
-  const [rowH, setRowH] = useState(23);
+  const [measured, setRowH] = useState(23);
+  const rowH = g ? GRID_ROW : measured;
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
     const ro = new ResizeObserver(() => setView((v) => (v.h === el.clientHeight ? v : { ...v, h: el.clientHeight })));
     ro.observe(el);
-    if (atBottom) el.scrollTop = el.scrollHeight;
+    if (atBottom && !g) el.scrollTop = el.scrollHeight;
     setView({ top: el.scrollTop, h: el.clientHeight });
-    sync?.add(el);
-    return () => { ro.disconnect(); sync?.delete(el); };
+    return () => ro.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const onScroll = (ev: React.UIEvent<HTMLDivElement>) => {
     const el = ev.currentTarget;
     setView((v) => (v.top === el.scrollTop ? v : { ...v, top: el.scrollTop }));
-    // 同一組的方框跟著捲到同一個位置
-    if (sync) for (const o of sync) if (o !== el && o.scrollTop !== el.scrollTop) o.scrollTop = el.scrollTop;
   };
-  const measureRow = (el: HTMLDivElement | null) => { if (el && el.dataset.editing !== '1' && el.offsetHeight && el.offsetHeight !== rowH) setRowH(el.offsetHeight); };
+  // 這一欄的捲動條（放在 PasteGrid 裡時）：拖它就是捲整個捲動區
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const s = stripRef.current;
+    if (!g || !s) return;
+    g.strips.add(s);
+    return () => { g.strips.delete(s); };
+  }, [g?.strips]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 在 PasteGrid 裡：照共用的捲動位置算畫哪些行（扣掉上面的標題和留白）
+  const vTop = g ? g.top - HEAD - PAD : view.top;
+  const vH = g ? g.h : view.h;
+  const measureRow = (el: HTMLDivElement | null) => { if (!g && el && el.dataset.editing !== '1' && el.offsetHeight && el.offsetHeight !== rowH) setRowH(el.offsetHeight); };
   useEffect(() => {
     const el = boxRef.current;
     if (!el || ovf !== 'shrink') return;
@@ -120,9 +171,12 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
   const [menu, setMenu] = useState<Menu | null>(null);
   const dragFrom = useRef<number | null>(null);
   const rows = col.rows;
-  const from = Math.max(0, Math.floor(view.top / rowH) - OVERSCAN);
-  const to = Math.min(rows.length, Math.ceil((view.top + view.h) / rowH) + OVERSCAN);
-  useEffect(() => { const el = boxRef.current; if (atBottom && el) { el.scrollTop = el.scrollHeight; setView((v) => ({ ...v, top: el.scrollTop })); } }, [rowH]); // eslint-disable-line react-hooks/exhaustive-deps
+  const from = Math.max(0, Math.floor(vTop / rowH) - OVERSCAN);
+  const to = Math.min(rows.length, Math.max(0, Math.ceil((vTop + vH) / rowH) + OVERSCAN));
+  useEffect(() => {
+    if (g) { if (g.atBottom) g.toBottom(); return; }
+    const el = boxRef.current; if (atBottom && el) { el.scrollTop = el.scrollHeight; setView((v) => ({ ...v, top: el.scrollTop })); }
+  }, [rowH]); // eslint-disable-line react-hooks/exhaustive-deps
   const selRows = selected && selected !== 'col' ? selected.rows.filter((i) => rows && i < rows.length) : [];
   const selSet = useMemo(() => new Set(selRows), [selected, rows]); // eslint-disable-line react-hooks/exhaustive-deps
   const colSel = selected === 'col';
@@ -211,7 +265,9 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
   };
 
   return (
-    <div style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <div style={g ? { display: 'contents' } : { minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {/* 在 PasteGrid 裡：標題固定在上面，底下的行捲到它後面 */}
+      <div style={g ? { gridRow: 1, position: 'sticky', top: 0, zIndex: 3, minWidth: 0, paddingBottom: 6, background: 'var(--panel)' } : undefined}>
       <div className={'pb-head' + (colSel ? ' pb-head-sel' : '')} title={tx('pastebox.001')}
         onMouseDown={(ev) => { if (ev.button !== 0 || (ev.target as HTMLElement).closest('button')) return; ev.preventDefault(); commit(); onSelect('col'); focusSink(); }}
         style={{ height: 22, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px', borderRadius: 5, cursor: 'pointer' }}>
@@ -226,10 +282,11 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
             </button></>}
         </span>
       </div>
-      <div ref={boxRef} className="paste-box" data-colsel={colSel ? '1' : undefined} onScroll={onScroll}
+      </div>
+      <div ref={boxRef} className={g ? 'pb-body' : 'paste-box'} data-colsel={colSel ? '1' : undefined} onScroll={onScroll}
         onMouseDown={(ev) => {
           // 編輯中的文字框自己處理滑鼠；點到捲軸以外的地方都把焦點交給接收貼上的文字框
-          if ((ev.target as HTMLElement).closest('.pb-edit')) return;
+          if ((ev.target as HTMLElement).closest('.pb-edit, .pb-strip')) return;
           if (ev.button !== 0) return;
           if (ev.target !== ev.currentTarget || ev.nativeEvent.offsetX < ev.currentTarget.clientWidth) {
             ev.preventDefault();
@@ -239,10 +296,24 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
             focusSink();
           }
         }}
-        style={{
+        style={g ? { gridRow: 2, position: 'relative', minWidth: 0, padding: `${PAD}px 11px ${PAD}px 1px`, cursor: 'text' } : {
           position: 'relative', flexGrow: 1, minHeight: 0, overflow: 'auto', boxSizing: 'border-box', padding: '6px 0',
           background: 'var(--bg0)', border: `1px ${real ? 'solid' : 'dashed'} var(--line4)`, borderRadius: 8, cursor: 'text',
         }}>
+        {g && (
+          // 外框固定在畫面上（行在它上面捲）；右邊是這一欄的捲動條，捲動範圍跟整個捲動區一樣
+          <div className="pb-frame" data-colsel={colSel ? '1' : undefined}
+            style={{
+              position: 'sticky', top: HEAD, zIndex: 0, height: `calc(var(--pg-h, 600px) - ${HEAD}px)`,
+              margin: `-${PAD}px -11px calc(${HEAD + PAD}px - var(--pg-h, 600px)) -1px`, boxSizing: 'border-box', pointerEvents: 'none',
+              background: 'var(--bg0)', border: `1px ${real ? 'solid' : 'dashed'} var(--line4)`, borderRadius: 8,
+            }}>
+            <div ref={stripRef} className="pb-strip" onScroll={(ev) => g.follow(ev.currentTarget)}
+              style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 10, overflowY: 'scroll', overflowX: 'hidden', pointerEvents: 'auto' }}>
+              <div style={{ width: 1, height: rows.length * rowH + 2 * PAD - 2 }} />
+            </div>
+          </div>
+        )}
         <textarea ref={input} className="pb-sink" aria-label={label} value="" onChange={() => {}} onPaste={handlePaste} onCopy={handleCopy} spellCheck={false}
           onKeyDown={(ev) => {
             if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
@@ -262,9 +333,11 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
               if (!selSet.has(i)) onSelect({ rows: [i], anchor: i });
               setMenu({ x: ev.clientX, y: ev.clientY });
             }}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '2px 8px 2px 4px', fontSize: fz(12.5), lineHeight: 1.5 }}>
+            style={{ position: g ? 'relative' : undefined, zIndex: g ? (editing?.i === i ? 2 : 1) : undefined, height: g ? GRID_ROW : undefined, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 6, padding: '2px 8px 2px 4px', fontSize: fz(12.5), lineHeight: 1.5 }}>
             <span className="mono" style={{ width: digits + 'ch', flexShrink: 0, textAlign: 'right', fontSize: fz(10.5), color: 'var(--mute3)', lineHeight: '19px' }}>{i + 1}</span>
             {editing?.i === i ? (
+              // 在 PasteGrid 裡：多行的編輯框浮在下面的行上，不把這一行撐高（撐高了各欄就對不齊）
+              <span style={g ? { flexGrow: 1, minWidth: 0, alignSelf: 'stretch', position: 'relative' } : { display: 'contents' }}>
               <textarea maxLength={MAX_CELL_CHARS} className="pb-edit" ref={focusOnMount} value={editing.text} spellCheck={false}
                 rows={Math.max(1, editing.text.split('\n').length)}
                 onChange={(ev) => setEditing({ i, text: ev.target.value })}
@@ -274,9 +347,11 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
                 }}
                 onBlur={commit}
                 style={{
-                  flexGrow: 1, minWidth: 0, margin: '-2px 0', padding: '1px 6px', resize: 'none', boxSizing: 'border-box',
+                  ...(g ? { position: 'absolute', left: 0, right: 0, top: -2 } : { flexGrow: 1, minWidth: 0, margin: '-2px 0' }),
+                  padding: '1px 6px', resize: 'none', boxSizing: 'border-box',
                   background: 'var(--panel)', border: '1px solid var(--accent)', borderRadius: 4, color: 'var(--text)', fontSize: fz(12.5), lineHeight: 1.5,
                 }} />
+              </span>
             ) : font && r ? (
               <CellText mode={ovf === 'shrink' && !boxW ? 'ellipsis' : ovf} fontSize={font.size} fit={boxW ? { width: fitW, font: fitFont, text: r.replace(/\n/g, ' ↵ ') } : undefined} style={{ fontFamily: font.family, color: 'var(--text)', lineHeight: 1.5 }}>{r.replace(/\n/g, ' ↵ ')}</CellText>
             ) : (

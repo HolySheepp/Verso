@@ -3,7 +3,7 @@ import { FadeLabel } from './FilterPanel';
 import { useScrollTabs } from './ScrollTabs';
 import { ProjectSettings } from './ProjectSettings';
 import { NO_SPEAKER, defaultSheetName, fitsCell, freeSheetName, tooLongMsg } from '../model/names';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { aiAllows, showToast, useStore, type MoveTarget } from '../state/store';
 import { entryFits } from '../model/cellLimit';
 import { requestAutosave, saveNow } from '../state/saver';
@@ -12,7 +12,7 @@ import { COLS, COLS_GRID, alignGrow, appendNote, checkColumns, fitsRows, newUid,
 import { fz } from '../model/fonts';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu } from './ContextMenu';
-import { PasteBox, type BoxSel, type ScrollSync } from './PasteBox';
+import { PasteBox, PasteGrid, type BoxSel } from './PasteBox';
 import { RenameInput } from './RenameInput';
 import { sheetNameError } from '../model/names';
 import { NEW, ProjectPicker, nameError, picked } from './Pickers';
@@ -374,7 +374,6 @@ function FileEditor({ file, index, onDirty, onSaved }: { file: FileDoc; index: n
   const error = bad < 0 ? '' : (sheets.length > 1 ? tx('common.sheetError', { name: sheets[bad].name, msg: results[bad].msg }) : results[bad].msg);
   const total = sheets.reduce((n, sh) => n + (sh.cols.src?.rows.length ?? 0), 0);
   const tailRows = Math.max(0, ...FILE_KEYS.map((k) => sheet.cols[k]?.rows.length ?? 0)) + 1;
-  const scrollSync = useMemo<ScrollSync>(() => new Set(), [sheetIdx]);
 
   const save = () => {
     if (error) return;
@@ -417,17 +416,17 @@ function FileEditor({ file, index, onDirty, onSaved }: { file: FileDoc; index: n
         ))}
         <button type="button" className="ib" aria-label={tx('manage.038')} title={tx('manage.038')} onClick={addSheet} style={{ ...actBtn, color: 'var(--text2)' }}><IconPlus size={13} sw={2.2} /></button>
       </div>
-      <div style={{ flexGrow: 1, minHeight: 0, display: 'grid', gridTemplateColumns: COLS_GRID, gap: 12, padding: '12px 20px', overflowX: 'auto' }}>
+      <PasteGrid key={sheetIdx} columns={COLS_GRID} atBottom style={{ flexGrow: 1, margin: '12px 0', padding: '0 20px' }}>
         {COLS.map((c) => (
           // 各欄都補到一樣長、結尾多一行空白（可以直接接著打）；一起捲動，打開時在最下面
           <PasteBox key={sheetIdx + c.key} label={c.label} required={c.key === 'src'} col={sheet.cols[c.key]} fontSlot={c.key === 'id' || c.key === 'speaker' ? c.key : undefined}
-            minRows={tailRows} sync={scrollSync} atBottom
+            minRows={tailRows}
             onPaste={(values, start) => patchSheet(sheetIdx, pasteColumns(FILE_KEYS, c.key, values, draft.current.current[sheetIdx].cols, start))}
             onChange={(col) => patchSheet(sheetIdx, alignGrow(draft.current.current[sheetIdx].cols, c.key, col))}
             selected={selRow?.key === c.key ? selRow.sel : null}
             onSelect={(sel) => setSelRow(sel === null ? null : { key: c.key, sel })} />
         ))}
-      </div>
+      </PasteGrid>
       <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 20px 16px', borderTop: '1px solid var(--line)' }}>
         <span role="alert" style={{ fontSize: fz(12.5), color: error ? 'var(--errtx)' : 'var(--mute)' }}>{error || tx('manage.039', { total })}</span>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -494,7 +493,6 @@ function ManageDicts() {
   const { term, en, note } = cols.value;
   const n = term?.rows.length ?? 0;
   const dictTail = Math.max(0, ...EDIT_KEYS.map((k) => cols.value[k]?.rows.length ?? 0)) + 1;
-  const dictSync = useMemo<ScrollSync>(() => new Set(), [cur?.project, cur?.name]);
   let error = '';
   if (en && !fitsRows(en, n)) error = tx('manage.046', { n, length: en.rows.length });
   else if (note && note.rows.length > n) error = tx('manage.047', { v1: note.rows.length - n });
@@ -591,14 +589,14 @@ function ManageDicts() {
               ? <div className="empty" style={{ margin: 20, flexGrow: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{tx('manage.055')}</div>
               : <>
                 <div style={{ padding: '14px 20px 0', fontSize: fz(13), color: 'var(--text2)' }}>{cur.project} / <span style={{ color: 'var(--text)', fontWeight: 600 }}>{cur.name}</span></div>
-                <div style={{ flexGrow: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, padding: '12px 20px' }}>
+                <PasteGrid key={cur.project + '/' + cur.name} columns="1fr 1fr 1fr" atBottom style={{ flexGrow: 1, margin: '12px 0', padding: '0 20px' }}>
                   {EDIT_KEYS.map((k) => (
                     // 各欄補到一樣長、結尾多一行空白；一起捲動，打開時在最下面
-                    <PasteBox key={cur.project + '/' + cur.name + k} label={EDIT_LABELS[k]} col={cols.value[k]} minRows={dictTail} sync={dictSync} atBottom
+                    <PasteBox key={cur.project + '/' + cur.name + k} label={EDIT_LABELS[k]} col={cols.value[k]} minRows={dictTail}
                       onChange={(c) => cols.commit({ ...cols.current.current, ...alignGrow(cols.current.current, k, c) })} onPaste={(v, st) => spread(k, v, st)}
                       selected={selRow?.key === k ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: k, sel })} />
                   ))}
-                </div>
+                </PasteGrid>
                 <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 20px 16px', borderTop: '1px solid var(--line)' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span role="alert" style={{ fontSize: fz(12.5), color: error ? 'var(--errtx)' : 'var(--mute)' }}>{error || tx('manage.056', { n })}</span>
