@@ -1,11 +1,11 @@
 import { tx } from '../i18n';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { currentProjectOf, termTarget, useStore } from '../state/store';
 import { DictPicker, NEW, ProjectPicker, firstDict, nameError, picked } from './Pickers';
-import { PasteBox, type BoxSel } from './PasteBox';
+import { PasteBox, type BoxSel, type ScrollSync } from './PasteBox';
 import { dragWindow } from './windowDrag';
 import { handleUndoKeys, useUndoable } from './useUndo';
-import { fitsRows, pasteColumns, type Col } from '../model/paste';
+import { alignGrow, fitsRows, pasteColumns, type Col } from '../model/paste';
 import { IconWinClose } from './icons';
 import { fz } from '../model/fonts';
 
@@ -22,9 +22,12 @@ export function DictPasteDialog() {
   // 原文、譯文兩欄的內容可以復原
   const cols = useUndoable<{ src: Col | null; tgt: Col | null; note: Col | null }>({ src: null, tgt: null, note: null });
   const { src, tgt, note } = cols.value;
-  const setSrc = (c: Col | null) => cols.commit({ ...cols.current.current, src: c });
-  const setTgt = (c: Col | null) => cols.commit({ ...cols.current.current, tgt: c });
-  const setNote = (c: Col | null) => cols.commit({ ...cols.current.current, note: c });
+  // 在方框裡改長了一欄：其他欄補空白行，三欄一樣長
+  const setCol = (k: 'src' | 'tgt' | 'note') => (c: Col | null) => cols.commit({ ...cols.current.current, ...alignGrow(cols.current.current, k, c) });
+  const setSrc = setCol('src'), setTgt = setCol('tgt'), setNote = setCol('note');
+  // 最後永遠留一行空白（沒貼時 20 行），三個方框一起捲動
+  const tailRows = Math.max(20, Math.max(src?.rows.length ?? 0, tgt?.rows.length ?? 0, note?.rows.length ?? 0) + 1);
+  const sync = useMemo<ScrollSync>(() => new Set(), [open]);
   const [selRow, setSelRow] = useState<{ key: string; sel: BoxSel } | null>(null);
 
   useEffect(() => {
@@ -85,11 +88,11 @@ export function DictPasteDialog() {
             <DictPicker id="verso-dict-target" focus={projSel !== NEW} project={projName} sel={target} newName={newName} onSel={setTarget} onNewName={setNewName} width={180} />
           </div>
           <div style={{ flexGrow: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-            <PasteBox label={tx('dictpaste.006')} col={src} onChange={setSrc} onPaste={(v, st) => spread('src', v, st)}
+            <PasteBox label={tx('dictpaste.006')} col={src} minRows={tailRows} sync={sync} onChange={setSrc} onPaste={(v, st) => spread('src', v, st)}
               selected={selRow?.key === 'src' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'src', sel })} />
-            <PasteBox label={tx('dictpaste.007')} col={tgt} onChange={setTgt} onPaste={(v, st) => spread('tgt', v, st)}
+            <PasteBox label={tx('dictpaste.007')} col={tgt} minRows={tailRows} sync={sync} onChange={setTgt} onPaste={(v, st) => spread('tgt', v, st)}
               selected={selRow?.key === 'tgt' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'tgt', sel })} />
-            <PasteBox label={tx('pastecol.004')} col={note} onChange={setNote} onPaste={(v, st) => spread('note', v, st)}
+            <PasteBox label={tx('pastecol.004')} col={note} minRows={tailRows} sync={sync} onChange={setNote} onPaste={(v, st) => spread('note', v, st)}
               selected={selRow?.key === 'note' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'note', sel })} />
           </div>
         </div>
