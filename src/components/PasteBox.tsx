@@ -39,8 +39,11 @@ interface Props {
 const HEAD = 28;
 /** 方框內容上下的留白（含 1px 外框） */
 const PAD = 7;
-/** 在 PasteGrid 裡每一行固定的高度：各欄字體不同也一樣高，捲到多下面都對齊 */
-const GRID_ROW = 25;
+/**
+ * 每一行固定的高度：各欄字體不同也一樣高，捲到多下面都對齊。
+ * 不量畫面上的行高：有空白行、字體大小不同時各行高度不一樣，量到的行高會跟著捲動位置來回變，一直重畫到出錯
+ */
+const ROW_H = 25;
 
 interface Grid { top: number; h: number; atBottom: boolean; toBottom(): void; strips: Set<HTMLDivElement>; follow(el: HTMLDivElement): void }
 const GridCtx = createContext<Grid | null>(null);
@@ -126,8 +129,7 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
   const [boxW, setBoxW] = useState(0);
   // 只畫畫面附近的行：行高量第一行，捲動位置、方框高度變了才重算
   const [view, setView] = useState({ top: 0, h: 600 });
-  const [measured, setRowH] = useState(23);
-  const rowH = g ? GRID_ROW : measured;
+  const rowH = ROW_H;
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
@@ -152,7 +154,6 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
   // 在 PasteGrid 裡：照共用的捲動位置算畫哪些行（扣掉上面的標題和留白）
   const vTop = g ? g.top - HEAD - PAD : view.top;
   const vH = g ? g.h : view.h;
-  const measureRow = (el: HTMLDivElement | null) => { if (!g && el && el.dataset.editing !== '1' && el.offsetHeight && el.offsetHeight !== rowH) setRowH(el.offsetHeight); };
   useEffect(() => {
     const el = boxRef.current;
     if (!el || ovf !== 'shrink') return;
@@ -324,7 +325,7 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
           style={{ position: 'absolute', left: 0, top: 0, width: 1, height: 1, padding: 0, border: 0, opacity: 0, resize: 'none', pointerEvents: 'none' }} />
         {from > 0 && <div style={{ height: from * rowH }} />}
         {rows.slice(from, to).map((r, k) => { const i = from + k; return (
-          <div key={i} ref={k === 0 ? measureRow : undefined} className="pb-row" data-editing={editing?.i === i ? '1' : undefined} data-selected={selSet.has(i) ? '1' : undefined}
+          <div key={i} className="pb-row" data-editing={editing?.i === i ? '1' : undefined} data-selected={selSet.has(i) ? '1' : undefined}
             onMouseDown={(ev) => rowDown(ev, i)} onMouseEnter={(ev) => rowEnter(ev, i)}
             onDoubleClick={() => setEditing({ i, text: r })}
             onContextMenu={(ev) => {
@@ -333,11 +334,11 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
               if (!selSet.has(i)) onSelect({ rows: [i], anchor: i });
               setMenu({ x: ev.clientX, y: ev.clientY });
             }}
-            style={{ position: g ? 'relative' : undefined, zIndex: g ? (editing?.i === i ? 2 : 1) : undefined, height: g ? GRID_ROW : undefined, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 6, padding: '2px 8px 2px 4px', fontSize: fz(12.5), lineHeight: 1.5 }}>
+            style={{ position: 'relative', zIndex: editing?.i === i ? 2 : 1, height: ROW_H, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 6, padding: '2px 8px 2px 4px', fontSize: fz(12.5), lineHeight: 1.5 }}>
             <span className="mono" style={{ width: digits + 'ch', flexShrink: 0, textAlign: 'right', fontSize: fz(10.5), color: 'var(--mute3)', lineHeight: '19px' }}>{i + 1}</span>
             {editing?.i === i ? (
-              // 在 PasteGrid 裡：多行的編輯框浮在下面的行上，不把這一行撐高（撐高了各欄就對不齊）
-              <span style={g ? { flexGrow: 1, minWidth: 0, alignSelf: 'stretch', position: 'relative' } : { display: 'contents' }}>
+              // 多行的編輯框浮在下面的行上，不把這一行撐高（行高固定，撐高了就對不齊）
+              <span style={{ flexGrow: 1, minWidth: 0, alignSelf: 'stretch', position: 'relative' }}>
               <textarea maxLength={MAX_CELL_CHARS} className="pb-edit" ref={focusOnMount} value={editing.text} spellCheck={false}
                 rows={Math.max(1, editing.text.split('\n').length)}
                 onChange={(ev) => setEditing({ i, text: ev.target.value })}
@@ -347,13 +348,13 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
                 }}
                 onBlur={commit}
                 style={{
-                  ...(g ? { position: 'absolute', left: 0, right: 0, top: -2 } : { flexGrow: 1, minWidth: 0, margin: '-2px 0' }),
+                  position: 'absolute', left: 0, right: 0, top: -2,
                   padding: '1px 6px', resize: 'none', boxSizing: 'border-box',
                   background: 'var(--panel)', border: '1px solid var(--accent)', borderRadius: 4, color: 'var(--text)', fontSize: fz(12.5), lineHeight: 1.5,
                 }} />
               </span>
             ) : font && r ? (
-              <CellText mode={ovf === 'shrink' && !boxW ? 'ellipsis' : ovf} fontSize={font.size} fit={boxW ? { width: fitW, font: fitFont, text: r.replace(/\n/g, ' ↵ ') } : undefined} style={{ fontFamily: font.family, color: 'var(--text)', lineHeight: 1.5 }}>{r.replace(/\n/g, ' ↵ ')}</CellText>
+              <CellText mode={ovf === 'wrap' || (ovf === 'shrink' && !boxW) ? 'ellipsis' : ovf} fontSize={font.size} fit={boxW ? { width: fitW, font: fitFont, text: r.replace(/\n/g, ' ↵ ') } : undefined} style={{ fontFamily: font.family, color: 'var(--text)', lineHeight: 1.5 }}>{r.replace(/\n/g, ' ↵ ')}</CellText>
             ) : (
               <span style={{ minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', color: r ? 'var(--text)' : 'var(--mute3)' }}>
                 {r ? r.replace(/\n/g, ' ↵ ') : '—'}
