@@ -638,7 +638,7 @@ function NotesSectionInner() {
   const cur = entry!;
   // 雲端檔案的備註是留言對話框
   const cloud = !!fileDoc.cloud;
-  // 建議翻譯框跟著內容變高（只有一行就只佔一行高）
+  // 建議翻譯框跟著內容變高：只有一行就只佔一行高，最高 4 行，再多就捲動
   const suggRef = useRef<HTMLTextAreaElement>(null);
   const [suggH, setSuggH] = useState(40);
   useLayoutEffect(() => {
@@ -646,7 +646,9 @@ function NotesSectionInner() {
     if (!ta) return;
     const prev = ta.style.height;
     ta.style.height = '0px';
-    const h = ta.scrollHeight + 2;
+    const cs = getComputedStyle(ta);
+    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 2;
+    const h = Math.min(ta.scrollHeight + 2, parseFloat(cs.lineHeight) * 4 + pad);
     ta.style.height = prev;
     if (h !== suggH) setSuggH(h);
   });
@@ -663,7 +665,8 @@ function NotesSectionInner() {
   const suggOpen = !s.suggClosed, noteOpen = !s.noteClosed;
   const verify = mode === 'verify';
 
-  const open = (suggVisible && suggOpen) || noteOpen;
+  // 備註收起來時：整區照建議翻譯框的高度，不撐成固定高度
+  const open = noteOpen;
   const notesH = Math.max(noteOpen ? 170 : 120, s.notesH);
   return (
     <>
@@ -711,7 +714,7 @@ function NotesSectionInner() {
                 onFocus={() => { setSuggFocus(true); s.beginEdit(); }} onBlur={() => { setSuggFocus(false); s.endEdit(); }}
                 onChange={(ev) => verify && s.updateEntry({ sugg: ev.target.value })}
                 style={{
-                  ...area, flex: noteOpen ? `0 1 ${suggH}px` : '1 1 auto', minHeight: 36,
+                  ...area, flex: `0 1 ${suggH}px`, height: suggH, overflowY: 'auto',
                   // 跟譯文一樣用使用者設定的譯文字體
                   fontFamily: 'var(--font-tgt)', fontSize: 'var(--fs-tgt)',
                   background: verify ? 'var(--bg0)' : 'var(--bar)', border: `1px solid ${verify ? 'var(--line4)' : 'var(--line)'}`,
