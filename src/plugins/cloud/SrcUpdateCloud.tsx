@@ -17,7 +17,7 @@ import { AlignGrid } from '../../components/SrcUpdateDialog';
 import { Select } from '../../components/Select';
 import { dragWindow } from '../../components/windowDrag';
 import { IconWinClose } from '../../components/icons';
-import { errText, meta, readTabs, sidOf } from './api';
+import { errText, meta, readLooksMany, readTabs, sidOf } from './api';
 import { useCloud } from './config';
 import { applyCloudUpdate, createR15 } from './sync';
 
@@ -38,7 +38,7 @@ export function SrcUpdateCloud({ sid, start }: { sid: string; start: number }) {
   const [cur, setCur] = useState(start);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [url, setUrl] = useState('');
-  const [link, setLink] = useState<{ sid: string; title: string; tabs: { gid: number; title: string; rows: string[][] }[] } | null>(null);
+  const [link, setLink] = useState<{ sid: string; title: string; tabs: { gid: number; title: string; rows: string[][]; looks?: DraftSheet['looks'] }[] } | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<{ key: string; sel: BoxSel } | null>(null);
@@ -71,8 +71,9 @@ export function SrcUpdateCloud({ sid, start }: { sid: string; start: number }) {
     setBusy(true); setErr('');
     try {
       const m = await meta(s2);
-      const values = await readTabs(s2, m.tabs.map((t) => t.title));
-      setLink({ sid: s2, title: m.title, tabs: m.tabs.map((t, i) => ({ ...t, rows: values[i] })) });
+      // 內容和格式一起讀：可以照顏色、粗體等篩選（跟設定 Google 表一樣）
+      const [values, looks] = await Promise.all([readTabs(s2, m.tabs.map((t) => t.title)), readLooksMany(s2, m.tabs.map((t) => t.title)).catch(() => [] as Awaited<ReturnType<typeof readLooksMany>>)]);
+      setLink({ sid: s2, title: m.title, tabs: m.tabs.map((t, i) => ({ ...t, rows: values[i], ...(looks[i] ? { looks: looks[i] } : {}) })) });
     } catch (e) { setErr(errText(e)); }
     setBusy(false);
   };
@@ -197,7 +198,7 @@ export function SrcUpdateCloud({ sid, start }: { sid: string; start: number }) {
   if (step === 'pick') {
     const info = nextOf(cur);
     const linkTab = link?.tabs.find((t) => t.gid === d?.gid);
-    const draft: DraftSheet | null = linkTab ? { id: 'l' + linkTab.gid, name: linkTab.title, rows: linkTab.rows, width: Math.max(1, ...linkTab.rows.map((r) => r.length)), fields: d!.fields } : null;
+    const draft: DraftSheet | null = linkTab ? { id: 'l' + linkTab.gid, name: linkTab.title, rows: linkTab.rows, width: Math.max(1, ...linkTab.rows.map((r) => r.length)), fields: d!.fields, ...(linkTab.looks ? { looks: linkTab.looks } : {}) } : null;
     return shell(
       <div style={{ flexGrow: 1, minHeight: 0, display: 'flex' }}>
         {tabList}
@@ -232,7 +233,7 @@ export function SrcUpdateCloud({ sid, start }: { sid: string; start: number }) {
                       onChange={(v) => setDraft({ kind: 'link', gid: v === '' ? undefined : Number(v), fields: emptyFields() })} />}
               </div>
               <div style={{ fontSize: fz(12), color: 'var(--mute)' }}>{mode === 'r15' ? tx('cloud.r15PickHint') : tx('cloud.updPickHint')}</div>
-              {draft && <Preview key={draft.id + ':' + cur} sheet={draft} onFields={(fields) => setDraft({ kind: 'link', fields })} />}
+              {draft && <Preview key={draft.id + ':' + cur} sheet={draft} filterable onFields={(fields) => setDraft({ kind: 'link', fields })} />}
             </>
           )}
         </div>

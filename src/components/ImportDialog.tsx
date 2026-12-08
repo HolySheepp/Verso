@@ -259,12 +259,14 @@ export function ImportDialog() {
 /** 另外抓的欄：名稱、第幾欄 */
 export interface ExtraCol { name: string; col: number }
 
-export function Preview({ sheet, onFields, extras, onExtras, removed, onToggleRow, order: order0, onOrder }: {
+export function Preview({ sheet, onFields, extras, onExtras, removed, onToggleRow, order: order0, onOrder, filterable }: {
   sheet: DraftSheet; onFields(f: FieldMap): void; extras?: ExtraCol[]; onExtras?(e: ExtraCol[]): void;
   /** 欄位按鈕的順序（新增 Google 表時可以拖動調整；只影響按鈕的順序和一次選好幾欄時依序填的順序）；另外抓的欄是 x:名稱 */
   order?: string[]; onOrder?(o: string[]): void;
   /** 雲端重新設定：之前移除的列（true＝維持移除、顯示灰色；false＝這次要恢復），點列號切換 */
   removed?: Map<number, boolean>; onToggleRow?(r: number): void;
+  /** 欄標題有篩選器（新增 Google 表一定有；雲端更新原文、R15 選連結內容時也有） */
+  filterable?: boolean;
 }) {
   const { rows, width, fields } = sheet;
   // 加號：先輸入名稱，變成一個欄位按鈕，之後選好範圍點那個按鈕就設定那一欄
@@ -620,7 +622,7 @@ export function Preview({ sheet, onFields, extras, onExtras, removed, onToggleRo
                 <span>{colName(c)}</span>
                 {colFields(c).map((k) => <span key={k} className={'imp-tag imp-f-' + k}>{label(k)}</span>)}
                 {colExtras(c).map((x) => <span key={'x:' + x.name} className="imp-tag imp-f-x">{x.name}</span>)}
-                {onOrder && (() => {
+                {(onOrder || filterable) && (() => {
                   const on = colFilter?.col === c && Object.keys(colFilter.f).length > 0;
                   return (
                     <button type="button" className={'ib imp-funnel' + (on ? ' imp-funnel-on' : '')} aria-label={tx('list.026')} title={tx('list.026')}
