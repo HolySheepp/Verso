@@ -28,6 +28,12 @@ describe('標點檢測', () => {
     expect(ids('開始遊戲', 'Start Game')).toEqual(['ending']);
     expect(ids('', '"Hello?"')).toEqual([]);
     expect(ids('', 'Hello,')).toEqual(['ending']);
+    // 結尾是 ★、❤ 這類特殊符號，當作句點
+    expect(ids('', 'Thank you★')).not.toContain('ending');
+    expect(ids('', 'I love you❤')).not.toContain('ending');
+    expect(ids('', 'I love you ❤️')).not.toContain('ending');
+    expect(ids('', '"See you★"')).not.toContain('ending');
+    expect(ids('', 'Go now (quietly★)')).not.toContain('ending');
     for (const t of ['Hi~', '(Hi~)', '"Hi~"', 'Thanks♡', '"Thanks♡"', '(Thanks♡)']) expect(ids('', t)).toEqual([]);
   });
 

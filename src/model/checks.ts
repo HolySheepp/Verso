@@ -83,7 +83,9 @@ export function onlyDots(tgt: string): { dots: string; start: number } | null {
 const ENDINGS = ['."', '—"', '?"', '!"', '~"', '♡"', '.', '—', '?', '!', '~', '♡'];
 
 /** 句尾：指定標點，後面可以再接右括號，例如 .) */
-const endsWell = (s: string) => ENDINGS.some((e) => s.endsWith(e) || s.endsWith(e + ')'));
+const endsWell = (s: string) => ENDINGS.some((e) => s.endsWith(e) || s.endsWith(e + ')')) || SYMBOL_ENDING.test(s);
+/** 結尾是 ★、❤、♪ 這類特殊符號（可帶表情變體符號），後面可再接引號、右括號：當作句點 */
+const SYMBOL_ENDING = /\p{So}[\uFE0E\uFE0F]?["”]?\)?$/u;
 
 // 句首、句尾的判斷先拿掉前後的標籤、變數、字面的 \n（例如 Hello.<br> 或 {name} hello）
 const EDGE_TOKEN = `(?:${TOKEN_SRC}|\\s)+`;
