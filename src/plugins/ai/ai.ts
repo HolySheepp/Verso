@@ -15,7 +15,7 @@ import { editsOf } from '../../model/verify';
 import { wordEdits } from '../../model/wordDiff';
 import { AI_AUTHOR, aiNoteLine } from '../../model/aiNote';
 import { PACK } from '../../i18n/lang';
-import { dictKey, projectTag, type Entry } from '../../model/types';
+import { dictKey, projectTag, type Entry, type GlossaryTerm } from '../../model/types';
 import { findHits, findSkillHits, foldText } from '../../state/dictHits';
 import { checkText, fileStdFor, currentOf, currentProjectOf, dictEnabledIn, setsOn, shownSrc, showToast, useStore, withSugg } from '../../state/store';
 
@@ -39,7 +39,7 @@ const TOOLS = [
     description: 'Get the task in batches: the mode ("translate" or "verify"), total (how many entries the task has), remaining (how many come after this batch), next_offset (pass it as offset to get the next batch; null when this is the last one) '
       + 'and this batch of entries. Each entry has index, id, speaker, source text (src), current translation (tgt; it already includes the translator\'s edits that are not applied yet, and then tgt_before_edits is the translation without them), suggestion, note, '
       + 'extra (other columns of the sheet, as name and text; reference material to consider when translating and checking; left out when there are none), '
-      + 'the 5 entries before and after it (context: id, speaker, src, tgt with edits applied, and suggestion when there is one, then tgt_before_edits too; entries that are themselves in this batch are left out of the context, look at them in entries), the glossary terms found in its source text (glossary: term and its required translations), '
+      + 'the 5 entries before and after it (context: id, speaker, src, tgt with edits applied, and suggestion when there is one, then tgt_before_edits too; entries that are themselves in this batch are left out of the context, look at them in entries), the glossary terms found in its source text (glossary: term, its required translations, and notes: the glossary\'s notes on when or how to use a translation, left out when there are none), '
       + 'context_glossary (glossary terms found in the surrounding entries and the speakers but not in its own source text: names and terms you may need when the translation has to add words the source leaves out, such as an implied subject; left out when there are none), '
       + 'length_limit (max_lines the English must fit in, at the given width and font; null when there is no limit), '
       + 'checks (problems Verso\'s checks already find in the current translation, with the edits applied; for overflows also max_lines, lines_now and about_chars_to_cut) '
@@ -52,7 +52,7 @@ const TOOLS = [
   {
     name: 'lookup_glossary',
     description: 'Look up words in the glossary, for words the translation needs that are not in glossary or context_glossary (for example a name you have to add because the source leaves the subject out). '
-      + 'Give the words in the source language. For each word it gives the glossary terms that match it (term and its required translations); an empty list means the glossary has nothing for it.',
+      + 'Give the words in the source language. For each word it gives the glossary terms that match it (term, its required translations, and notes when the glossary has any); an empty list means the glossary has nothing for it.',
     inputSchema: obj({ words: { type: 'array', items: { type: 'string' }, description: 'Source-language words or names to look up' } }, ['words']),
   },
   {
@@ -124,15 +124,21 @@ function activeTerms() {
   return { terms: p.glossary.filter((g) => g.term && on.has(dictKey(g.proj, g.dict))), current };
 }
 
+/** 給 AI 的一個詞條：譯法，有備註時也帶上（哪個譯法的備註） */
+const glossItem = (term: string, ts: GlossaryTerm[]) => {
+  const notes = ts.filter((t) => t.note?.trim()).map((t) => ({ translation: t.en, note: t.note.trim() }));
+  return { term, translations: [...new Set(ts.map((t) => t.en))], ...(notes.length ? { notes } : {}) };
+};
+
 /** 查字典：一樣的詞（不分大小寫、全形半形），沒有的話是包含它或被它包含的詞條，每個詞最多 10 條 */
 export function lookupGlossary(words: string[], terms = activeTerms().terms) {
   return words.slice(0, 50).map((w) => {
     const q = foldText(w.trim());
     if (!q) return { word: w, matches: [] };
     const group = (pick: (t: string) => boolean) => {
-      const m = new Map<string, Set<string>>();
-      for (const g of terms) { const t = foldText(g.term); if (pick(t)) { const set = m.get(g.term) ?? new Set<string>(); set.add(g.en); m.set(g.term, set); } }
-      return [...m].slice(0, 10).map(([term, en]) => ({ term, translations: [...en] }));
+      const m = new Map<string, GlossaryTerm[]>();
+      for (const g of terms) { const t = foldText(g.term); if (pick(t)) { const list = m.get(g.term) ?? []; list.push(g); m.set(g.term, list); } }
+      return [...m].slice(0, 10).map(([term, ts]) => glossItem(term, ts));
     };
     const exact = group((t) => t === q);
     return { word: w, matches: exact.length ? exact : group((t) => t.includes(q) || q.includes(t)) };
@@ -242,8 +248,8 @@ function getTask(j: Job, offset = 0, limit = BATCH) {
         suggestion: e.sugg, note: e.note, ...extraOf(e),
         context_before: ctx(Math.max(0, row - CONTEXT), row),
         context_after: ctx(row + 1, row + 1 + CONTEXT),
-        glossary: hits.map((h) => ({ term: h.term.term, translations: [...new Set(h.terms.map((t) => t.en))] })),
-        ...(near.length ? { context_glossary: near.map((h) => ({ term: h.term.term, translations: [...new Set(h.terms.map((t) => t.en))] })) } : {}),
+        glossary: hits.map((h) => glossItem(h.term.term, h.terms)),
+        ...(near.length ? { context_glossary: near.map((h) => glossItem(h.term.term, h.terms)) } : {}),
         length_limit: limitOf(stdOf(j, e)),
         ...checksOf(j, e),
       };
@@ -450,7 +456,7 @@ function noteLang(): string {
 }
 
 /** 譯文要補原文沒寫的人名、專有名詞時：先用前後文的詞條，沒有就查字典，查不到才自己翻 */
-const GLOSSARY_RULE = 'When the translation has to include a name or term that is not in the entry\'s src (for example an implied subject or a character named elsewhere), use its translation from context_glossary; if it is not there, call lookup_glossary with the source-language word first, and only translate it yourself when the glossary has nothing for it.';
+const GLOSSARY_RULE = 'When the translation has to include a name or term that is not in the entry\'s src (for example an implied subject or a character named elsewhere), use its translation from context_glossary; if it is not there, call lookup_glossary with the source-language word first, and only translate it yourself when the glossary has nothing for it. When a glossary term has notes, follow them (for example which translation to use in which situation).';
 
 const prompts = {
   translate: (guide: string) => [

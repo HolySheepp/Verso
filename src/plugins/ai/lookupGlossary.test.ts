@@ -12,4 +12,8 @@ describe('AI 查字典', () => {
     expect(lookupGlossary(['劍'], terms)[0].matches.map((m) => m.term)).toEqual(['蘇青的劍']);
     expect(lookupGlossary(['王五'], terms)[0].matches).toEqual([]);
   });
+  it('詞條有備註時一起帶上', () => {
+    const t = [{ term: '師父', en: 'Master', note: '弟子稱呼時' }, { term: '師父', en: 'Mentor', note: '' }] as unknown as GlossaryTerm[];
+    expect(lookupGlossary(['師父'], t)[0].matches).toEqual([{ term: '師父', translations: ['Master', 'Mentor'], notes: [{ translation: 'Master', note: '弟子稱呼時' }] }]);
+  });
 });
