@@ -80,7 +80,7 @@ const TOOLS = [
   },
   {
     name: 'write_note',
-    description: 'Set your final note for one entry: why you changed it, or something the translator should check. Write it in the note language given in your instructions unless the extra instructions or the guidelines say otherwise. '
+    description: 'Set your final note for one entry: why you changed it, or something the translator should check. Write it in the note language given in your instructions, even when the existing notes, the source text or the guidelines are in another language. '
       + 'Only write it once the entry is final (after get_checks). Calling it again for the same entry replaces your earlier note; the translator only sees your last one. Verso adds the prefix "AI：".',
     inputSchema: obj({ index: idx, text: { type: 'string' } }, ['index', 'text']),
   },
@@ -455,6 +455,12 @@ function noteLang(): string {
   return 'English';
 }
 
+/**
+ * 備註的語言要講死：條目裡已經有別人（別的介面語言）留的備註、準則用別的語言寫時，AI 會跟著那個語言寫。
+ * 只有額外指示或準則明確寫了備註要用什麼語言才照那邊
+ */
+const noteLangRule = () => `Write every note in ${noteLang()}. Do not switch to the language of the existing notes (they may have been written by another translator or an earlier AI run in a different language), the source text or the guidelines; only use another language for notes when the extra instructions or the guidelines explicitly say which language notes must be in.`;
+
 /** 譯文要補原文沒寫的人名、專有名詞時：先用前後文的詞條，沒有就查字典，查不到才自己翻 */
 const GLOSSARY_RULE = 'When the translation has to include a name or term that is not in the entry\'s src (for example an implied subject or a character named elsewhere), use its translation from context_glossary; if it is not there, call lookup_glossary with the source-language word first, and only translate it yourself when the glossary has nothing for it. When a glossary term has notes, follow them (for example which translation to use in which situation).';
 
@@ -468,7 +474,8 @@ const prompts = {
     GLOSSARY_RULE,
     'When all entries are written, call get_checks and rewrite the entries it reports (especially length overflows) until nothing is left.',
     CHECKS_RULE,
-    `Only after that, for entries that need the translator's attention (or a problem you could not fix without losing important meaning), call write_note(index, text) once with your final note in ${noteLang()} (unless the extra instructions or the guidelines say otherwise). Never write notes about intermediate attempts. Do not do anything else.`,
+    `Only after that, for entries that need the translator's attention (or a problem you could not fix without losing important meaning), call write_note(index, text) once with your final note. Never write notes about intermediate attempts. Do not do anything else.`,
+    noteLangRule(),
   ].join(' '),
   verify: (guide: string) => [
     'You are reviewing a game translation inside Verso, a translation tool. Use only the verso MCP tools.',
@@ -480,7 +487,8 @@ const prompts = {
     'If the translation needs changes, call write_revision(index, text) with the full corrected translation. If it is fine, leave it alone.',
     CHECKS_RULE,
     'Then call get_checks and fix what it reports for the entries you revised (especially length overflows): rewrite them, or call undo_change(index) if your change was wrong and the original should stay.',
-    `Only when every revision is final, call write_note(index, text) once per revised entry with the final reason in ${noteLang()} (unless the extra instructions or the guidelines say otherwise). Never write notes about intermediate attempts or ask the translator to ignore your own change. Do not do anything else.`,
+    `Only when every revision is final, call write_note(index, text) once per revised entry with the final reason. Never write notes about intermediate attempts or ask the translator to ignore your own change. Do not do anything else.`,
+    noteLangRule(),
   ].filter(Boolean).join(' '),
 };
 
