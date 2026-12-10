@@ -68,11 +68,31 @@ export function setRemoved(sid: string, removed: CloudSheet['removed']) {
 }
 /** 目前的移除紀錄（重新設定的預覽用） */
 export const removedNow = (sid: string) => removedOf(sid);
-/** 預覽裡每一條的「ID 第幾個」和它在表上的列（對移除紀錄用） */
-export function previewKeys(rows: string[][], fields: FieldMap): { key: string; row: number }[] {
+/**
+ * 預覽裡每一條的移除紀錄用的鍵和它在表上的列：key 是「ID＋原文＋第幾個」（現在記的），
+ * old 是「ID 第幾個」（以前記的移除紀錄用這個）
+ */
+export function previewKeys(rows: string[][], fields: FieldMap): { key: string; old: string; row: number }[] {
   if (!fields.src) return [];
   const fresh = columnsToEntries(fieldsToColumns(rows, fields));
-  return keysOf(fresh).map((key, i) => ({ key, row: fields.src!.rows[i] }));
+  const olds = keysOf(fresh);
+  return rmKeysOf(fresh).map((key, i) => ({ key, old: olds[i], row: fields.src!.rows[i] }));
+}
+
+/**
+ * 設定 Google 表時：選的範圍一律當成整欄（從選到的第一列到最後），沒選到的列（篩掉、跳過的）記成不再使用。
+ * 之後 Google 上不管在哪裡插入新的列都會讀進來，而且是同一個位置多一條，不會錯位
+ */
+export function wholeColumns(rows: string[][], fields: FieldMap): { fields: FieldMap; drop: string[] } {
+  const sel = Object.values(fields).filter((f): f is NonNullable<typeof f> => !!f && f.rows.length > 0);
+  if (!fields.src?.rows.length || !sel.length) return { fields, drop: [] };
+  let first = Infinity, last = rows.length - 1;
+  for (const f of sel) for (const r of f.rows) { if (r < first) first = r; if (r > last) last = r; }
+  const all = Array.from({ length: last - first + 1 }, (_, k) => first + k);
+  const out = { ...fields };
+  (Object.keys(out) as (keyof FieldMap)[]).forEach((k) => { const f = out[k]; if (f) out[k] = { ...f, rows: all }; });
+  const keep = new Set(fields.src.rows);
+  return { fields: out, drop: previewKeys(rows, out).filter((x) => !keep.has(x.row)).map((x) => x.key) };
 }
 
 /** 同一個 ID 第幾次出現：讀取時、寫回時都用它對條目和列 */
@@ -80,6 +100,13 @@ const keysOf = (entries: { id: string }[]) => {
   const seen = new Map<string, number>();
   return entries.map((e) => { const n = seen.get(e.id) ?? 0; seen.set(e.id, n + 1); return e.id + '\u0000' + n; });
 };
+/** 不再使用的條目記成「ID＋原文＋第幾次出現」：別人插入同 ID、不同原文的列，也不會推動別的條目 */
+const rmKeysOf = (entries: { id: string; src: string }[]) => {
+  const seen = new Map<string, number>();
+  return entries.map((e) => { const k = e.id + '\u0000' + e.src; const n = seen.get(k) ?? 0; seen.set(k, n + 1); return '\u0001' + k + '\u0000' + n; });
+};
+/** 每條讀進來時的「ID＋原文＋第幾個」（uid → 鍵；移除條目時記這個） */
+const rmKeyOf = new Map<string, string>();
 
 // ---- 本機暫存：略過檢查、長度標準等；沒設定 Verso 資料表時，標記、建議翻譯也存這裡 ----
 /**
@@ -421,11 +448,12 @@ function buildSheet(tab: CloudTab, rows: string[][], prev: Sheet | undefined, ke
   const map = toFieldMap(tab.fields, rows.length - 1);
   const fresh = columnsToEntries(fieldsToColumns(rows, map));
   const keys = keysOf(fresh);
+  const rmKeys = rmKeysOf(fresh);
   const old = new Map<string, Entry>();
   if (prev) { const pk = keysOf(prev.entries); prev.entries.forEach((e, i) => old.set(base.get(e.uid)?.key ?? pk[i], e)); }
   const entries = fresh.map((n, i): Entry | null => {
     // 移除的條目：不讀
-    if (removed.has(keys[i])) return null;
+    if (removed.has(rmKeys[i]) || removed.has(keys[i])) return null;
     const row = map.src!.rows[i];
     const d = fd?.rows.get(dataKey(tab.gid, keys[i]))?.v;
     // 譯文欄是 Verso 寫的驗證標示：還原成原本的譯文（跟寫入時一樣就用資料表記的；被人改過就照格式拿掉標示）
@@ -505,6 +533,7 @@ function buildSheet(tab: CloudTab, rows: string[][], prev: Sheet | undefined, ke
       ...(keep.note ? { note: ob!.note, noteSig: ob!.noteSig, blueFrom: ob!.blueFrom, comments: ob!.comments } : { note: n.note, noteSig: richSig(noteCell(n.note, blue)), blueFrom: blue, comments: commentsToText(d ? rComments : parsed.threads) }),
       row, core: rCore, data: rData, key: keys[i],
     });
+    rmKeyOf.set(e.uid, rmKeys[i]);
     return e;
   }).filter((e): e is Entry => !!e);
   // 空的頁簽：放一條空白條目，讓使用者直接打字（離開時寫進 Google 的第一列資料）
@@ -1523,7 +1552,7 @@ export function removeRows(rows: number[]): boolean {
   useCloud.setState({ confirm: { title: tx('cloud.removeRowsAsk', { n: pick.length }), body: tx('cloud.removeRowsBody'), ok: tx('cloud.removeOk'), run: async () => {
     try {
       await flush(sid, true);
-      const keys = pick.map((e) => base.get(e.uid)?.key).filter((k): k is string => !!k);
+      const keys = pick.map((e) => rmKeyOf.get(e.uid) ?? base.get(e.uid)?.key).filter((k): k is string => !!k);
       const g = String(sheet.gid);
       await saveRemoved(sid, { rows: { [g]: keys } });
       const gone = new Set(pick.map((e) => e.uid));

@@ -24,7 +24,7 @@ import { beforeExit, rowHook, tabHook } from '../hooks';
 import type { VersoPlugin } from '../registry';
 import { builtinClient, useRate, errText, insertCol, login, loginStatus, logout, meta, readLooks, readLooksMany, readTabs, sidOf } from './api';
 import { allSheets, loadConfig, setConfig, toFields, toFieldMap, useCloud, type CloudSheet, type CloudTab } from './config';
-import { saveCachesNow, previewKeys, removedNow, setRemoved, rememberPos, isVersoTab, convertVersoTab, removeRows, tabRemove, rowOp, tabRename, tabDelete, tabInsert, currentSid, enterCloud, flushAll, pickShown, putSheet, refreshAll, removeSheet, resolveConflict, setSkill, watchStore } from './sync';
+import { saveCachesNow, previewKeys, wholeColumns, removedNow, setRemoved, rememberPos, isVersoTab, convertVersoTab, removeRows, tabRemove, rowOp, tabRename, tabDelete, tabInsert, currentSid, enterCloud, flushAll, pickShown, putSheet, refreshAll, removeSheet, resolveConflict, setSkill, watchStore } from './sync';
 
 const btn: React.CSSProperties = { height: 32, padding: '0 14px', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 8, fontSize: fz(12.5) };
 const primary: React.CSSProperties = { height: 36, padding: '0 18px', background: 'var(--primary)', border: 0, borderRadius: 8, color: '#ffffff', fontSize: fz(13), fontWeight: 600 };
@@ -298,13 +298,15 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
     const keys = new Set(removedNow(sid0 ?? sidOf(url) ?? '')?.rows?.[String(d.gid)] ?? []);
     const out = new Map<number, boolean>();
     if (!keys.size) return out;
-    for (const x of previewKeys(d.rows, d.fields)) if (keys.has(x.key)) out.set(x.row, !d.restore.includes(x.key));
+    for (const x of previewKeys(d.rows, d.fields)) { const k = keys.has(x.key) ? x.key : keys.has(x.old) ? x.old : ''; if (k) out.set(x.row, !d.restore.includes(k)); }
     return out;
   };
   const sheetGone = sheet ? goneRows(sheet) : new Map<number, boolean>();
   const toggleRow = (r: number) => {
-    const key = previewKeys(sheet.rows, sheet.fields).find((x) => x.row === r)?.key;
-    if (!key) return;
+    const x = previewKeys(sheet.rows, sheet.fields).find((y) => y.row === r);
+    if (!x) return;
+    const keys = new Set(removedNow(sid0 ?? sidOf(url) ?? '')?.rows?.[String(sheet.gid)] ?? []);
+    const key = keys.has(x.old) && !keys.has(x.key) ? x.old : x.key;
     setDrafts((all) => all!.map((d, j) => (j !== cur ? d : { ...d, restore: d.restore.includes(key) ? d.restore.filter((k) => k !== key) : [...d.restore, key] })));
   };
   const used = drafts.filter((d) => Object.values(d.fields).some(Boolean));
@@ -320,10 +322,15 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
     setBusy(true); setErr('');
     try {
       const tabs: CloudTab[] = [];
+      // 選範圍時沒選到的列：記成不再使用（範圍本身改成整欄）
+      const drops: Record<string, string[]> = {};
       for (const d of used) {
-        let fields: FieldMap = d.fields;
+        const verso = isVersoTab(d.rows) && sidOf(useCloud.getState().cfg.dataUrl ?? '');
+        const whole = verso ? { fields: d.fields, drop: [] } : wholeColumns(d.rows, d.fields);
+        if (whole.drop.length) drops[String(d.gid)] = whole.drop;
+        let fields: FieldMap = whole.fields;
         // Verso 存檔格式：標記、修改等搬進 Verso 資料表，表上這些欄刪掉（轉成雲端檔）
-        if (isVersoTab(d.rows) && sidOf(useCloud.getState().cfg.dataUrl ?? '')) fields = await convertVersoTab(sid, d.gid, d.name, d.rows);
+        if (verso) fields = await convertVersoTab(sid, d.gid, d.name, d.rows);
         // 沒選譯文：在原文右邊插入一欄，右邊的欄位跟著往右移
         if (!fields.tgt) {
           const at = fields.src!.col + 1;
@@ -346,6 +353,7 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
         const left = ks.filter((k) => !d?.restore.includes(k));
         if (left.length) rows[g] = left;
       }
+      for (const [g, ks] of Object.entries(drops)) rows[g] = [...new Set([...(rows[g] ?? []), ...ks])];
       const tabsGone = (was?.tabs ?? []).filter((g) => drafts.find((x) => x.gid === g)?.removedTab !== false);
       const removed = tabsGone.length || Object.keys(rows).length ? { tabs: tabsGone, rows } : undefined;
       const was0 = oldOf(sid0 ?? sid);
