@@ -1,4 +1,5 @@
 // 雲端模式的專案管理：新增、改名、刪除（沒有檔案的）專案，設定字典檔網址和預設長度標準，把 Google 表移到別的專案。
+import { askFileMove } from '../../components/TmMoveAsk';
 // 都記在 Verso 資料表，同一張資料表的人共用
 import { useState } from 'react';
 import { tx } from '../../i18n';
@@ -15,7 +16,7 @@ import { showToast, useStore } from '../../state/store';
 import { allSheets, useCloud } from './config';
 import { errText, sidOf } from './api';
 import { deleteProjectRow, ensureProjects, renameInStore, writeProject, type CloudProject } from './projects';
-import { saveSheetMeta } from './sync';
+import { fidOf, saveSheetMeta } from './sync';
 import { listDicts, loadEnabled } from './dicts';
 
 const btn: React.CSSProperties = { height: 30, padding: '0 12px', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 7, fontSize: fz(12.5) };
@@ -72,6 +73,15 @@ export function ProjectsDialog() {
     });
   };
   const move = (sid: string, to: string) => {
+    const p = useStore.getState().project;
+    const f = p?.files.find((y) => y.cloud?.sid === sid);
+    const x = sheets.find((y) => y.sid === sid);
+    if (!p || !x) return;
+    const from = f?.project ?? (x.project || SHARED);
+    // 先問這個檔案的翻譯記憶要怎麼處理（取消就不搬）
+    askFileMove(fidOf(sid), from, to, () => moveNow(sid, to));
+  };
+  const moveNow = (sid: string, to: string) => {
     const p = useStore.getState().project;
     const f = p?.files.find((y) => y.cloud?.sid === sid);
     const x = sheets.find((y) => y.sid === sid);

@@ -24,6 +24,7 @@ import { Splash } from './components/Splash';
 import { RootConflictDialog } from './components/RootConflictDialog';
 import { TmDialogs } from './components/TmPanel';
 import { ManageDictsDialog, ManageProjectsDialog, MoveProjectDialog } from './components/ManageDialogs';
+import { TmMoveAsk } from './components/TmMoveAsk';
 import { Shortcuts } from './components/Shortcuts';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { resolveAskSave, resolveRecovery } from './state/saver';
@@ -340,6 +341,7 @@ export default function App() {
       <ManageDictsDialog />
       <TmDialogs />
       <MoveProjectDialog />
+      <TmMoveAsk />
       <LengthDialog />
       <Toast />
       <AiStopAsk />

@@ -1,4 +1,5 @@
 // 雲端模式外掛（測試版）：開發者選項的開關與登入、檔案選單的「新增／管理 Google 表」、設定表的對話框、寫回衝突的詢問。
+import { askFileMove } from '../../components/TmMoveAsk';
 // 整個資料夾（加上桌面外殼的 src-tauri/src/plugins/cloud）刪掉重新打包，就是沒有雲端模式的 Verso。
 import { Fragment, useEffect, useState } from 'react';
 import { tx } from '../../i18n';
@@ -24,7 +25,7 @@ import { beforeExit, rowHook, tabHook } from '../hooks';
 import type { VersoPlugin } from '../registry';
 import { builtinClient, useRate, errText, insertCol, login, loginStatus, logout, meta, readLooks, readLooksMany, readTabs, sidOf } from './api';
 import { allSheets, loadConfig, setConfig, toFields, toFieldMap, useCloud, type CloudSheet, type CloudTab } from './config';
-import { saveCachesNow, previewKeys, wholeColumns, removedNow, setRemoved, rememberPos, isVersoTab, convertVersoTab, removeRows, tabRemove, rowOp, tabRename, tabDelete, tabInsert, currentSid, enterCloud, flushAll, pickShown, putSheet, refreshAll, removeSheet, resolveConflict, setSkill, watchStore } from './sync';
+import { fidOf, saveCachesNow, previewKeys, wholeColumns, removedNow, setRemoved, rememberPos, isVersoTab, convertVersoTab, removeRows, tabRemove, rowOp, tabRename, tabDelete, tabInsert, currentSid, enterCloud, flushAll, pickShown, putSheet, refreshAll, removeSheet, resolveConflict, setSkill, watchStore } from './sync';
 
 const btn: React.CSSProperties = { height: 32, padding: '0 14px', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 8, fontSize: fz(12.5) };
 const primary: React.CSSProperties = { height: 36, padding: '0 18px', background: 'var(--primary)', border: 0, borderRadius: 8, color: '#ffffff', fontSize: fz(13), fontWeight: 600 };
@@ -317,7 +318,9 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
     return r.ok ? '' : tx('common.sheetError', { name: d.name, msg: r.msg });
   };
   const error = used.map(problem).find(Boolean) ?? (used.length ? '' : tx('cloud.noTabs'));
-  const save = async () => {
+  // 改了專案：先問這個檔案的翻譯記憶要怎麼處理（取消就不存）
+  const save = () => { if (old && old.project !== project) askFileMove(fidOf(sid0 ?? sidOf(url) ?? ''), old.project || SHARED, project, () => void saveNow()); else void saveNow(); };
+  const saveNow = async () => {
     const sid = sidOf(url)!;
     setBusy(true); setErr('');
     try {

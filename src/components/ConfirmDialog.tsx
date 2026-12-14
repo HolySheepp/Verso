@@ -11,19 +11,21 @@ interface Props {
   body?: string;
   choices: Choice[];
   zIndex?: number;
+  /** 按鈕比較多時加寬 */
+  width?: number;
 }
 
 /** 需要使用者選擇的小對話框（例如有未存的修改時） */
-export function ConfirmDialog({ title, body, choices, zIndex = 50 }: Props) {
+export function ConfirmDialog({ title, body, choices, zIndex = 50, width = 400 }: Props) {
   return (
     <div className="scrim" style={{ zIndex }}>
       <div role="alertdialog" aria-modal="true" aria-labelledby="verso-confirm-title" className="dialog"
-        style={{ width: 400, boxShadow: '0 24px 64px rgba(0,0,0,0.45)' }}>
+        style={{ width, maxWidth: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.45)' }}>
         <div style={{ padding: '20px 20px 8px', display: 'flex', flexDirection: 'column', gap: 8 }}>
           <h2 id="verso-confirm-title" style={{ margin: 0, fontSize: fz(15), fontWeight: 600 }}>{title}</h2>
           {body && <div style={{ fontSize: fz(13), color: 'var(--text2)', lineHeight: 1.5 }}>{body}</div>}
         </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '12px 20px 16px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, padding: '12px 20px 16px' }}>
           {choices.map((c) => (
             <button key={c.label} type="button" className={'btn ' + (c.primary ? 'btn-primary' : 'btn-ghost')} onClick={c.onClick} autoFocus={c.primary}
               style={c.primary

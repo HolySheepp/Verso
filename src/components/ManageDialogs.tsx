@@ -1,4 +1,5 @@
 import { tx } from '../i18n';
+import { askFileMove } from './TmMoveAsk';
 import { FadeLabel } from './FilterPanel';
 import { useScrollTabs } from './ScrollTabs';
 import { ProjectSettings } from './ProjectSettings';
@@ -124,11 +125,11 @@ function MoveForm({ target }: { target: MoveTarget }) {
   const close = () => set({ moveTarget: null });
   const ok = () => {
     if (!to || err) return;
-    if (to !== from) {
-      if (target.kind === 'file') moveFile(target.index, to); else moveDict(target.project, target.name, to);
-      commit();
-    }
+    if (to === from) { close(); return; }
+    if (target.kind === 'dict') { moveDict(target.project, target.name, to); commit(); close(); return; }
+    // 檔案：先問這個檔案的翻譯記憶要怎麼處理（取消就不搬）
     close();
+    askFileMove(project.files[target.index]?.fid, from, to, () => { moveFile(target.index, to); commit(); });
   };
   return (
     <div className="scrim" style={{ zIndex: 55 }} onMouseDown={dragWindow}>
