@@ -1,6 +1,6 @@
 import { tx } from '../i18n';
 import { notePick, pickIn, takePicks, useCtrlHeld, useFocusId, usePicks, type PickBox } from '../state/textPicks';
-import { pairTags, stripTagDigits, tagSpans } from '../model/entrySets';
+import { fillTemplate, pairTags, stripTagDigits, tagSpans } from '../model/entrySets';
 import { MAX_CELL_CHARS } from '../model/names';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Splitter } from './Splitter';
@@ -587,6 +587,15 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
     // 同一個詞上移動：只更新提示框位置；離開命中詞時才清掉
     setHover((h) => (!f ? (h ? null : h) : { ...f, x: ev.clientX, y: ev.clientY }));
   };
+  /**
+   * 要插入的譯名：詞條裡有參數標籤時（技能的詞條存的是拿掉數字的標籤），換成原文命中那一段裡的實際標籤，
+   * 例如詞條「造成{#}傷害 → Deals {#} damage」、原文命中「造成{12#}傷害」→ 插入「Deals {12#} damage」
+   */
+  function termText(hit: (typeof hits)[number], span: number): string {
+    const sp = hit.spans[span] ?? hit.spans[0];
+    const piece = sp ? srcShown.slice(sp.start, sp.end) : '';
+    return /\d/.test(piece) && tagSpans(piece).length ? fillTemplate(hit.term.en, piece, { src: hit.term.term, tgt: hit.term.en }) : hit.term.en;
+  }
   // 點命中詞：和快捷鍵一樣插入譯名（譯文框不能編輯時照一般的點擊）
   const onSrcDown = (ev: React.MouseEvent) => {
     if (ev.button !== 0 || !hover || !altRef.current.ok) return;
@@ -601,21 +610,21 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
     const hit = hits[hover.hit];
     if (!hit) return;
     ev.preventDefault();
-    insertTerm(hit.term.en);
+    insertTerm(termText(hit, hover.span));
   };
   useEffect(() => { setHover(null); }, [cur.uid]);
 
   // Alt+1、Alt+2…：把原文第幾個命中詞的譯名放進譯文框；有框選文字就取代
   const putText = (v: string, caret: number) => (verify ? onModValue(v, caret) : onTarget(v));
-  const altRef = useRef({ hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert });
-  altRef.current = { hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert };
+  const altRef = useRef({ hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert, termText });
+  altRef.current = { hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert, termText };
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || !/^Digit[1-9]$/.test(ev.code)) return;
       if (shortcutsBlocked(ev.key)) return;
       const hit = altRef.current.hits[Number(ev.code.slice(5)) - 1];
       ev.preventDefault();
-      if (hit) insertTerm(hit.term.en);
+      if (hit) insertTerm(altRef.current.termText(hit, 0));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

@@ -25,6 +25,8 @@ describe('條目串', () => {
   it('串的譯文套到每一條：標籤換成各自的數字', () => {
     expect(fillTemplate('ATK +{A%}', '攻擊力+{124A%}')).toBe('ATK +{124A%}');
     expect(fillTemplate('{x} and {x}', '{1x}{2x}')).toBe('{1x} and {2x}');
+    // 字典詞條（技能：存的是拿掉數字的標籤）插入時換成原文命中那段的標籤，語序調換也對得上
+    expect(fillTemplate('{B} hits for {A}', '對{12A}造成{3B}', { src: '對{A}造成{B}', tgt: '{B} hits for {A}' })).toBe('{3B} hits for {12A}');
     expect(fillBareTags('{1x} and {x} {9y}', '{1x}{2x}{3y}')).toBe('{1x} and {2x} {9y}');
   });
 
