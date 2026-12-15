@@ -21,7 +21,9 @@ import { maxOf } from '../model/num';
 
 export interface DraftSheet { id: string; name: string; rows: string[][]; width: number; fields: FieldMap;
   /** 設定 Google 表時：格子原本的底色、字的顏色等（預覽照 Google 表的樣子顯示） */
-  looks?: ({ bg?: string; fg?: string; b?: boolean; i?: boolean; s?: boolean } | undefined)[][] }
+  looks?: ({ bg?: string; fg?: string; b?: boolean; i?: boolean; s?: boolean } | undefined)[][];
+  /** looks 讀到第幾列（列數很多時後面的在背景補讀） */
+  looksN?: number }
 
 let sheetSeq = 0;
 const ROW_H = 26;

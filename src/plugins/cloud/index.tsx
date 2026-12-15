@@ -23,7 +23,7 @@ import { ProjectsDialog } from './ProjectsDialog';
 import { SrcUpdateCloud, openSrcUpdate } from './SrcUpdateCloud';
 import { beforeExit, rowHook, tabHook } from '../hooks';
 import type { VersoPlugin } from '../registry';
-import { builtinClient, useRate, errText, insertCol, login, loginStatus, logout, meta, readLooks, readLooksMany, readTabs, sidOf } from './api';
+import { builtinClient, useRate, errText, insertCol, login, loginStatus, logout, meta, moreLooks, LOOK_ROWS, readLooks, readLooksMany, readTabs, sidOf } from './api';
 import { allSheets, loadConfig, setConfig, toFields, toFieldMap, useCloud, type CloudSheet, type CloudTab } from './config';
 import { fidOf, saveCachesNow, previewKeys, wholeColumns, removedNow, setRemoved, rememberPos, isVersoTab, convertVersoTab, removeRows, tabRemove, rowOp, tabRename, tabDelete, tabInsert, currentSid, enterCloud, flushAll, pickShown, putSheet, refreshAll, removeSheet, resolveConflict, setSkill, watchStore } from './sync';
 
@@ -265,6 +265,19 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
     readLooks(sid, d.name, d.width).then((looks) => { if (alive) setDrafts((all) => all && all.map((x) => (x.id === d.id ? { ...x, looks } : x))); }).catch(() => { /* 讀不到格式就照 Verso 的樣子 */ });
     return () => { alive = false; };
   }, [cur, drafts?.length]);
+  // 列數很多的頁簽：後面的格式在背景一段一段補讀，直到讀完（預覽才看得到後面的顏色，照顏色篩選也才準）
+  const curD = drafts?.[cur];
+  const curLooksN = curD?.looks ? curD.looksN ?? LOOK_ROWS : -1;
+  useEffect(() => {
+    const d = curD;
+    const sid = sidOf(url);
+    if (!d?.looks || !sid || curLooksN >= d.rows.length) return;
+    let alive = true;
+    moreLooks(sid, d.name, d.width, d.looks, curLooksN, d.rows.length)
+      .then((x) => { if (alive) setDrafts((all) => all && all.map((y) => (y.id === d.id ? { ...y, looks: x.looks, looksN: x.n } : y))); })
+      .catch(() => { /* 讀不到就照 Verso 的樣子 */ });
+    return () => { alive = false; };
+  }, [curD?.id, curLooksN]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const projectRow = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

@@ -72,8 +72,10 @@ const cell = (v: unknown) => (v === undefined || v === null ? '' : String(v));
 export interface CellLook { bg?: string; fg?: string; b?: boolean; i?: boolean; s?: boolean }
 type GCol = { red?: number; green?: number; blue?: number; alpha?: number };
 const css = (c?: GCol) => (c ? `rgb(${Math.round((c.red ?? 0) * 255)}, ${Math.round((c.green ?? 0) * 255)}, ${Math.round((c.blue ?? 0) * 255)})` : undefined);
+/** 一開始讀的格式列數（之後的列在背景一段一段補讀，見 moreLooks） */
+export const LOOK_ROWS = 1500;
 /** 一次讀好幾個分頁前面幾列的格式（一個請求；太多列只讀前 maxRows 列，免得太大） */
-export async function readLooksMany(sid: string, titles: string[], maxRows = 1500): Promise<(CellLook | undefined)[][][]> {
+export async function readLooksMany(sid: string, titles: string[], maxRows = LOOK_ROWS): Promise<(CellLook | undefined)[][][]> {
   if (!titles.length) return [];
   const ranges = titles.map((t) => 'ranges=' + encodeURIComponent(`${q(t)}!A1:AZ${maxRows}`)).join('&');
   const r = await call<{ sheets?: { data?: { rowData?: { values?: { effectiveFormat?: { backgroundColor?: GCol; textFormat?: { foregroundColor?: GCol; bold?: boolean; italic?: boolean; strikethrough?: boolean } } }[] }[] }[] }[] }>(
@@ -86,9 +88,9 @@ export async function readLooksMany(sid: string, titles: string[], maxRows = 150
   })));
 }
 
-/** 讀一個分頁前面幾列的格式（太多列只讀前 maxRows 列，免得太大） */
-export async function readLooks(sid: string, title: string, cols: number, maxRows = 1500): Promise<(CellLook | undefined)[][]> {
-  const range = encodeURIComponent(`${q(title)}!A1:${colName(Math.max(0, cols - 1))}${maxRows}`);
+/** 讀一個分頁第 from～to 列（從 0 算，不含 to）的格式；沒給時讀前面 LOOK_ROWS 列 */
+export async function readLooks(sid: string, title: string, cols: number, from = 0, to = LOOK_ROWS): Promise<(CellLook | undefined)[][]> {
+  const range = encodeURIComponent(`${q(title)}!A${from + 1}:${colName(Math.max(0, cols - 1))}${to}`);
   const r = await call<{ sheets?: { data?: { rowData?: { values?: { effectiveFormat?: { backgroundColor?: GCol; textFormat?: { foregroundColor?: GCol; bold?: boolean; italic?: boolean; strikethrough?: boolean } } }[] }[] }[] }[] }>(
     'GET', `${sid}?ranges=${range}&fields=sheets.data.rowData.values.effectiveFormat(backgroundColor,textFormat(foregroundColor,bold,italic,strikethrough))`);
   const rows = r.sheets?.[0]?.data?.[0]?.rowData ?? [];
@@ -98,6 +100,18 @@ export async function readLooks(sid: string, title: string, cols: number, maxRow
     const t = f.textFormat;
     return { bg: css(f.backgroundColor), fg: css(t?.foregroundColor), ...(t?.bold ? { b: true } : {}), ...(t?.italic ? { i: true } : {}), ...(t?.strikethrough ? { s: true } : {}) };
   }));
+}
+
+/**
+ * 列數很多的分頁：前面 n 列的格式讀過了，再讀接下來的一段（預覽才看得到後面的顏色，照顏色篩選也才準）。
+ * 回傳補上後的格式和讀到第幾列
+ */
+export async function moreLooks(sid: string, title: string, cols: number, looks: (CellLook | undefined)[][], n: number, total: number, chunk = 2000): Promise<{ looks: (CellLook | undefined)[][]; n: number }> {
+  const to = Math.min(total, n + chunk);
+  const part = await readLooks(sid, title, cols, n, to);
+  // 前面最後幾列沒有格式時 Google 不回傳：先補空的，讓這一段對到正確的列
+  const pad = Array.from({ length: Math.max(0, n - looks.length) }, () => [] as (CellLook | undefined)[]);
+  return { looks: [...looks.slice(0, n), ...pad, ...part], n: to };
 }
 
 /** 讀好幾個分頁的全部內容（顯示的文字） */

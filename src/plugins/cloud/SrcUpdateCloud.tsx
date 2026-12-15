@@ -17,7 +17,7 @@ import { AlignGrid } from '../../components/SrcUpdateDialog';
 import { Select } from '../../components/Select';
 import { dragWindow } from '../../components/windowDrag';
 import { IconWinClose } from '../../components/icons';
-import { errText, meta, readLooksMany, readTabs, sidOf } from './api';
+import { errText, LOOK_ROWS, meta, moreLooks, readLooksMany, readTabs, sidOf } from './api';
 import { useCloud } from './config';
 import { applyCloudUpdate, createR15 } from './sync';
 
@@ -38,13 +38,24 @@ export function SrcUpdateCloud({ sid, start }: { sid: string; start: number }) {
   const [cur, setCur] = useState(start);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [url, setUrl] = useState('');
-  const [link, setLink] = useState<{ sid: string; title: string; tabs: { gid: number; title: string; rows: string[][]; looks?: DraftSheet['looks'] }[] } | null>(null);
+  const [link, setLink] = useState<{ sid: string; title: string; tabs: { gid: number; title: string; rows: string[][]; looks?: DraftSheet['looks']; looksN?: number }[] } | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<{ key: string; sel: BoxSel } | null>(null);
   const [aligns, setAligns] = useState<Record<number, Align>>({});
   const run = useRef(0);
   useEffect(() => () => { run.current++; cancelAlign(); }, []);
+  // 連結裡列數很多的頁簽：後面的格式在背景一段一段補讀（預覽才看得到後面的顏色，照顏色篩選也才準）
+  const lt = link?.tabs.find((t) => t.gid === (drafts[cur] as { gid?: number } | undefined)?.gid);
+  const ltN = lt?.looks ? lt.looksN ?? LOOK_ROWS : -1;
+  useEffect(() => {
+    if (!link || !lt?.looks || ltN >= lt.rows.length) return;
+    let alive = true;
+    moreLooks(link.sid, lt.title, Math.max(1, ...lt.rows.map((r) => r.length)), lt.looks, ltN, lt.rows.length)
+      .then((x) => { if (alive) setLink((l) => l && { ...l, tabs: l.tabs.map((t) => (t.gid === lt.gid ? { ...t, looks: x.looks, looksN: x.n } : t)) }); })
+      .catch(() => { /* 讀不到就照 Verso 的樣子 */ });
+    return () => { alive = false; };
+  }, [lt?.gid, ltN]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!doc) return null;
   const sheets = doc.sheets;
 
