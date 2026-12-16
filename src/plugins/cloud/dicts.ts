@@ -70,14 +70,29 @@ export function removeDicts(which: (d: DictInfo) => boolean = (d) => !!d.cloud) 
 }
 
 const loading = new Set<string>();
-/** 讀一本雲端字典的內容 */
-async function loadDict(d: DictInfo) {
+/** 讀好幾本雲端字典的內容：同一個字典檔的合成一個請求（省 Google 的每分鐘額度） */
+async function loadDicts(ds: DictInfo[]) {
+  const todo = ds.filter((d) => !loading.has(kOf(d.cloud!.sid, d.cloud!.gid)));
+  todo.forEach((d) => loading.add(kOf(d.cloud!.sid, d.cloud!.gid)));
+  const bySid = new Map<string, DictInfo[]>();
+  for (const d of todo) { const a = bySid.get(d.cloud!.sid) ?? []; a.push(d); bySid.set(d.cloud!.sid, a); }
+  for (const [sid, list] of bySid) {
+    let got: string[][][];
+    try { got = await readTabs(sid, list.map((d) => d.name)); } catch (e) {
+      // 合起來讀失敗（例如其中一本剛被改名）：一本一本讀，找出是哪本
+      if (list.length > 1) { list.forEach((d) => loading.delete(kOf(sid, d.cloud!.gid))); for (const d of list) await loadDicts([d]); continue; }
+      showToast(tx('cloud.loadFailed', { name: list[0].name, reason: errText(e) }), { warn: true });
+      loading.delete(kOf(sid, list[0].cloud!.gid));
+      continue;
+    }
+    list.forEach((d, i) => { try { applyDict(d, got[i] ?? []); } finally { loading.delete(kOf(sid, d.cloud!.gid)); } });
+  }
+}
+/** 把讀到的頁簽內容放進字典 */
+function applyDict(d: DictInfo, rows: string[][]) {
   const c = d.cloud!;
   const k = kOf(c.sid, c.gid);
-  if (loading.has(k)) return;
-  loading.add(k);
-  try {
-    const [rows] = await readTabs(c.sid, [d.name]);
+  {
     const list: Content[] = rows.slice(1).map((r) => ({ term: (r[0] ?? '').trim(), en: (r[1] ?? '').trim(), note: (r[2] ?? '').trim() })).filter((x) => x.term || x.en);
     const p = useStore.getState().project!;
     const now = p.dicts.find((x) => x.cloud?.sid === c.sid && x.cloud.gid === c.gid);
@@ -88,9 +103,7 @@ async function loadDict(d: DictInfo) {
     known.set(k, { sid: c.sid, gid: c.gid, title: now.name, terms: new Map(terms.map((t) => [t.id, { term: t.term, en: t.en, note: t.note }])) });
     const mine = (g: GlossaryTerm) => g.proj === now.project && g.dict === now.name;
     useStore.setState({ project: { ...p, dicts: p.dicts.map((x) => (x === now ? { ...x, unloaded: undefined } : x)), glossary: [...p.glossary.filter((g) => !mine(g)), ...terms] } });
-  } catch (e) {
-    showToast(tx('cloud.loadFailed', { name: d.name, reason: errText(e) }), { warn: true });
-  } finally { loading.delete(k); }
+  }
 }
 
 /** 啟用中、還沒讀的雲端字典：讀進來 */
@@ -98,16 +111,15 @@ export function loadEnabled() {
   const s = useStore.getState();
   if (!s.project || !s.cloudMode) return;
   const cur = currentProjectOf(s);
-  s.project.dicts.filter((d) => d.cloud && d.unloaded && d.cloud.gid >= 0 && dictEnabledIn(cur, s.dictOverrides, d)).forEach((d) => void loadDict(d));
+  const list = s.project.dicts.filter((d) => d.cloud && d.unloaded && d.cloud.gid >= 0 && dictEnabledIn(cur, s.dictOverrides, d));
+  if (list.length) void loadDicts(list);
 }
 
 /** 同步：沒有還沒寫回的修改的字典重新讀（只讀勾選的、已讀過的） */
 export async function reloadDicts() {
   await listDicts();
   const p = useStore.getState().project!;
-  for (const d of p.dicts.filter((x) => x.cloud && !x.unloaded && x.cloud.gid >= 0)) {
-    if (!pending(d)) await loadDict(d);
-  }
+  await loadDicts(p.dicts.filter((x) => x.cloud && !x.unloaded && x.cloud.gid >= 0 && !pending(x)));
 }
 
 /** 這本字典有沒有還沒寫回的修改 */

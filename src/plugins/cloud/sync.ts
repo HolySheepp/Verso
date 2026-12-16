@@ -42,6 +42,10 @@ const asInternal = (fn: () => void) => { internal = true; try { fn(); } finally 
 
 /** 讀過的試算表（重新讀取、寫回只處理這些；還沒點開的只是空殼） */
 const loaded = new Set<string>();
+/** 每份檔案最後一次是打開中的時間、最後一次讀完的時間（全部同步只重讀最近打開過的，省 Google 的每分鐘額度） */
+const lastSeen = new Map<string, number>();
+const lastRead = new Map<string, number>();
+const RECENT = 10 * 60_000;
 const loading = new Set<string>();
 
 const fileOf = (sid: string) => useStore.getState().project?.files.find((f) => f.fid === fidOf(sid));
@@ -573,6 +577,7 @@ export function loadSheet(sid: string, quiet = false): Promise<boolean> {
     // 讀的途中有寫回：讀到的是寫回前的舊內容，丟掉重讀（最多三次）
     for (let n = 0; ; n++) {
       const r = await loadSheetInner(sid, quiet, n < 2);
+      if (r) lastRead.set(sid, Date.now());
       if (r !== 'again') return r;
     }
   })().finally(() => inflight.delete(sid));
@@ -853,9 +858,13 @@ export async function refreshAll(quiet = true, only?: string) {
   let ok = true;
   try {
     if (!only) { try { await readShared(); ensureStubs(); await readProjects(); await reloadDicts(); } catch (e) { ok = false; useCloud.setState({ syncError: tx('cloud.loadFailed', { name: tx('cloud.dataUrl'), reason: errText(e) }) }); } }
+    const cur = currentSid();
+    if (cur) lastSeen.set(cur, Date.now());
     for (const sid of [...loaded]) {
       if (only && sid !== only) continue;
       await flush(sid);
+      // 全部同步：一陣子沒打開的檔案不重讀（換過去時才讀）
+      if (!only && sid !== cur && Date.now() - (lastSeen.get(sid) ?? 0) > RECENT) continue;
       ok = (await loadSheet(sid, quiet)) && ok;
     }
   } finally {
@@ -1060,7 +1069,11 @@ export function watchStore() {
     const sid = b.fileDoc.cloud?.sid;
     if (sid && sid !== a.fileDoc.cloud?.sid) {
       if (useCloud.getState().cfg.last !== sid) setConfig({ last: sid });
-      if (b.fileDoc.cloud?.stub) void loadSheet(sid);
+      const a0 = a.fileDoc.cloud?.sid;
+      if (a0) lastSeen.set(a0, Date.now());
+      lastSeen.set(sid, Date.now());
+      // 是空殼，或上次讀是一陣子以前（全部同步沒有重讀它）：讀
+      if (b.fileDoc.cloud?.stub || Date.now() - (lastRead.get(sid) ?? 0) > 60_000) void loadSheet(sid, true);
     }
   });
 }

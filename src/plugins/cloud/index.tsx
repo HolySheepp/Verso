@@ -26,6 +26,7 @@ import type { VersoPlugin } from '../registry';
 import { builtinClient, useRate, errText, insertCol, login, loginStatus, logout, meta, moreLooks, LOOK_ROWS, readLooks, readLooksMany, readTabs, sidOf } from './api';
 import { allSheets, loadConfig, setConfig, toFields, toFieldMap, useCloud, type CloudSheet, type CloudTab } from './config';
 import { fidOf, saveCachesNow, previewKeys, wholeColumns, removedNow, setRemoved, rememberPos, isVersoTab, convertVersoTab, removeRows, tabRemove, rowOp, tabRename, tabDelete, tabInsert, currentSid, enterCloud, flushAll, pickShown, putSheet, refreshAll, removeSheet, resolveConflict, setSkill, watchStore } from './sync';
+import { isIdle, onWake } from './idle';
 
 const btn: React.CSSProperties = { height: 32, padding: '0 14px', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 8, fontSize: fz(12.5) };
 const primary: React.CSSProperties = { height: 36, padding: '0 18px', background: 'var(--primary)', border: 0, borderRadius: 8, color: '#ffffff', fontSize: fz(13), fontWeight: 600 };
@@ -615,14 +616,17 @@ async function start(step: (p: number, text: string) => void) {
     }, { once: true });
   } else if (cfg.on) await setCloud(true, step);
   // 自動同步：打開的那份每 20 秒，其他的每 2 分鐘；從別的視窗（例如瀏覽器）回到 Verso 時馬上同步打開的那份
+  // Verso 不在前景、或幾分鐘沒操作：放慢到每 2 分鐘（省 Google 的每分鐘額度），一回來馬上同步
   let tick = 0;
   setInterval(() => {
     if (!useStore.getState().cloudMode) return;
     tick++;
     if (tick % 6 === 0) void refreshAll();
-    else { const sid = currentSid(); if (sid) void refreshAll(true, sid); }
+    else if (!isIdle()) { const sid = currentSid(); if (sid) void refreshAll(true, sid); }
   }, 20_000);
-  window.addEventListener('focus', () => { const sid = currentSid(); if (sid) void refreshAll(true, sid); });
+  const back = () => { if (!useStore.getState().cloudMode) return; const sid = currentSid(); if (sid) void refreshAll(true, sid); };
+  window.addEventListener('focus', back);
+  onWake(back);
   // 雲端模式時本地只剩自訂標記、專案設定這類改動：自動存（沒有儲存鍵）
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   useStore.subscribe((s) => {

@@ -5,6 +5,7 @@ import { tx } from '../../i18n';
 import { showToast, useStore } from '../../state/store';
 import { ackOutbox, mergeRemote, setTmMeta, useTm, type TmOp } from '../../state/tm';
 import { addTab, appendRows, clearTab, deleteTab, readFromMany, sidOf, tabGrids, trimGrid, writeRows } from './api';
+import { isIdle } from './idle';
 import { useCloud } from './config';
 
 const COLS = 7;
@@ -153,16 +154,21 @@ async function download() {
   if (!sid || !allowed || !useTm.getState().loaded) return;
   try {
     const titles = await tabTitles(sid, true);
-    let gen = 0, lastCompact = 0;
-    if (titles.has(META_TAB)) {
-      const [m] = await readFromMany(sid, [{ title: META_TAB, from: 0 }], 2);
-      gen = Number(m?.[0]?.[0]) || 0;
-      lastCompact = Number(m?.[0]?.[1]) || 0;
-    }
     const st = stateOf(sid);
-    const n = st.gen === gen ? { ...st.n } : {};
-    const list = [...titles].filter((t) => t !== META_TAB).map((title) => ({ title, from: n[title] ?? 0 }));
-    const got = await readFromMany(sid, list, COLS);
+    // 整理次數和新的列一起讀（一個請求，省 Google 的每分鐘額度）；整理次數變了（有人整理過）才從頭重讀
+    const hasMeta = titles.has(META_TAB);
+    let n: Record<string, number> = { ...st.n };
+    let list = [...titles].filter((t) => t !== META_TAB).map((title) => ({ title, from: n[title] ?? 0 }));
+    const first = await readFromMany(sid, [...(hasMeta ? [{ title: META_TAB, from: 0 }] : []), ...list], COLS);
+    const m = hasMeta ? first[0] : undefined;
+    const gen = Number(m?.[0]?.[0]) || 0;
+    const lastCompact = Number(m?.[0]?.[1]) || 0;
+    let got = hasMeta ? first.slice(1) : first;
+    if (st.gen !== gen && list.some((x) => x.from > 0)) {
+      n = {};
+      list = list.map((x) => ({ ...x, from: 0 }));
+      got = await readFromMany(sid, list, COLS);
+    }
     const ops: TmOp[] = [];
     let lastT = 0;
     got.forEach((rows, i) => {
@@ -267,7 +273,9 @@ export function startTmSync() {
   useTm.subscribe((t, prev) => {
     if (t.outbox.length > prev.outbox.length && allowed) { clearTimeout(upTimer); upTimer = setTimeout(() => void serial(upload), 3000); }
   });
-  setInterval(() => { if (allowed) void syncTmNow(); }, 60_000);
+  // 閒置時（Verso 不在前景或幾分鐘沒操作）放慢到每 3 分鐘
+  let tick = 0;
+  setInterval(() => { tick++; if (allowed && (!isIdle() || tick % 3 === 0)) void syncTmNow(); }, 60_000);
   let lastFocus = 0;
   window.addEventListener('focus', () => { if (allowed && Date.now() - lastFocus > 10_000) { lastFocus = Date.now(); void syncTmNow(); } });
 }
