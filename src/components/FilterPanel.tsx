@@ -17,6 +17,7 @@ import { COLS } from '../model/paste';
 import { FILTER_OPS, filterKey, newFilterId, type CustomFilter, type FilterOp } from '../model/customFilter';
 import { Select } from './Select';
 import { ContextMenu } from './ContextMenu';
+import { ConfirmDialog } from './ConfirmDialog';
 import { MarkIcon } from './MarkIcon';
 import { IconCheck, IconPen, IconPlus, IconTrash, IconWarn, IconWinClose } from './icons';
 
@@ -254,7 +255,25 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
     useStore.getState().saveFilterSet(fs);
     return fs.id;
   };
-  const addTab = () => { const id = newSet(EMPTY_FILTER); useStore.getState().selectFilterTab(id); setRenaming(id); };
+  // 改了篩選器還沒儲存就要換頁籤：先問要不要儲存
+  const [ask, setAsk] = useState<(() => void) | null>(null);
+  const leave = (then: () => void) => { if (dirty) setAsk(() => then); else then(); };
+  const goTab = (id: string) => { if (id !== tab) leave(() => useStore.getState().selectFilterTab(id)); };
+  const answer = (choice: 'save' | 'discard' | 'cancel') => {
+    const then = ask;
+    setAsk(null);
+    if (!then || !cur || choice === 'cancel') return;
+    // 存下修改；不儲存就把這個篩選器的清單換回存起來的（不留草稿）
+    if (choice === 'save') useStore.getState().saveFilterSet({ ...cur, expr: filter });
+    else useStore.getState().set({ filter: cur.expr });
+    then();
+    if (choice === 'discard') {
+      const d = { ...useStore.getState().filterDrafts };
+      delete d[cur.id];
+      useStore.getState().set({ filterDrafts: d });
+    }
+  };
+  const addTab = () => leave(() => { const id = newSet(EMPTY_FILTER); useStore.getState().selectFilterTab(id); setRenaming(id); });
   // 默認的「儲存」：另存成新的篩選器（默認自己的清單不動）；其他篩選器：存下修改
   const save = () => {
     if (!cur) {
@@ -280,11 +299,11 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
           {/* 篩選器頁籤；右邊是這個篩選器的本地／公開、儲存、刪除 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6, borderBottom: '1px solid var(--line)' }}>
             <div role="tablist" aria-label={tx('filter.tabs')} style={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0, overflowX: 'auto', flexShrink: 1 }}>
-              <button type="button" role="tab" aria-selected={tab === ''} className="dd" style={tabBtn(tab === '')} onClick={() => useStore.getState().selectFilterTab('')}>{tx('filter.default')}</button>
+              <button type="button" role="tab" aria-selected={tab === ''} className="dd" style={tabBtn(tab === '')} onClick={() => goTab('')}>{tx('filter.default')}</button>
               {sets.map((x) => (renaming === x.id
                 ? <RenameInput key={x.id} initial={x.name} validate={() => ""} label={tx("filter.rename")} onDone={(v) => { setRenaming(null); const name = v?.trim(); if (name && name !== x.name) useStore.getState().saveFilterSet({ ...x, name }); }} style={{ width: 120, height: 26, flexShrink: 0 }} />
                 : <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} className="dd" style={tabBtn(tab === x.id)} title={x.name}
-                    onClick={() => useStore.getState().selectFilterTab(x.id)} onDoubleClick={() => setRenaming(x.id)}>{x.name}</button>))}
+                    onClick={() => goTab(x.id)} onDoubleClick={() => setRenaming(x.id)}>{x.name}</button>))}
             </div>
             <button type="button" className="ib" aria-label={tx('filter.add')} title={tx('filter.add')} style={iconBtn} onClick={addTab}><IconPlus size={14} /></button>
             <span style={{ flexGrow: 1 }} />
@@ -364,6 +383,14 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
                   )))}
               </div>
             </div>
+            {ask && (
+              <ConfirmDialog zIndex={60} title={tx('app.025')} body={tx('filter.askSave', { name: cur?.name ?? '' })}
+                choices={[
+                  { label: tx('app.030'), onClick: () => answer('cancel') },
+                  { label: tx('app.031'), danger: true, onClick: () => answer('discard') },
+                  { label: tx('app.032'), primary: true, onClick: () => answer('save') },
+                ]} />
+            )}
             {menu && (
               <ContextMenu x={menu.x} y={menu.y} label={tx('filter.list')} onPick={menuAct} onClose={() => setMenu(null)}
                 items={[

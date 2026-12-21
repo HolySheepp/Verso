@@ -55,6 +55,7 @@ export const EN: Partial<Record<TextKey, string>> = {
   'filter.group': 'Group',
   'filter.ungroup': 'Right-click to ungroup',
   'filter.ungroupMenu': 'Ungroup',
+  'filter.askSave': '"{name}" has unsaved changes. Save before switching?',
   'filter.addCond': 'Add condition',
   'list.op.blank': 'Is Empty',
   'list.op.contains': 'Contains',
