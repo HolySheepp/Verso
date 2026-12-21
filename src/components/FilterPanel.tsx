@@ -16,6 +16,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { COLS } from '../model/paste';
 import { FILTER_OPS, filterKey, newFilterId, type CustomFilter, type FilterOp } from '../model/customFilter';
 import { Select } from './Select';
+import { ContextMenu } from './ContextMenu';
 import { MarkIcon } from './MarkIcon';
 import { IconCheck, IconPen, IconPlus, IconTrash, IconWarn, IconWinClose } from './icons';
 
@@ -198,6 +199,24 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
   };
   const canGroup = !!groupable(filter, sel);
   const doGroup = () => { if (!canGroup) return; put(makeGroup(filter, sel)); setSel([]); };
+  // 右鍵選單：在沒選到的條件上右鍵就只選它；刪除、建立分組（選了好幾條）、取消分組（選到的在條件組裡）
+  const [menu, setMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
+  const groupOf = (id: string) => (filter.nodes.find((n) => isGroup(n) && n.items.some((c) => c.id === id))?.id);
+  const openMenu = (ev: React.MouseEvent, id: string) => {
+    ev.preventDefault();
+    const ids = sel.includes(id) ? sel : [id];
+    if (!sel.includes(id)) { setSel([id]); anchor.current = id; }
+    setMenu({ x: ev.clientX, y: ev.clientY, ids });
+  };
+  const menuAct = (key: string) => {
+    if (!menu) return;
+    let f = filter;
+    if (key === 'del') { for (const id of menu.ids) f = removeCond(f, id); setSel([]); }
+    else if (key === 'group') { if (groupable(f, menu.ids)) { f = makeGroup(f, menu.ids); setSel([]); } }
+    else if (key === 'ungroup') { for (const g of new Set(menu.ids.map(groupOf).filter((g): g is string => !!g))) f = ungroup(f, g); }
+    put(f);
+    setMenu(null);
+  };
 
   // 條件組的線、可以組成一組時的線：照清單列的位置畫在左邊預留的地方
   const listBox = useRef<HTMLDivElement>(null);
@@ -312,7 +331,7 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
                     <div key={r.c.id} data-cid={r.c.id} role="listitem" aria-selected={sel.includes(r.c.id)} className="dd cf-item"
                       onMouseDown={(ev) => { if (ev.button !== 0 || (ev.target as HTMLElement).closest('button, .cf-act')) return; drag.current = r.c.id; pick(r.c.id, ev); }}
                       onMouseEnter={() => { if (drag.current && drag.current !== r.c.id) { anchor.current = drag.current; setSel(range(drag.current, r.c.id)); } }}
-                      onContextMenu={(ev) => { ev.preventDefault(); if (r.g) put(ungroup(filter, r.g.id)); else if (canGroup && sel.includes(r.c.id)) doGroup(); }}
+                      onContextMenu={(ev) => openMenu(ev, r.c.id)}
                       style={{ ...item, height: 28, gap: 6, cursor: 'default', background: sel.includes(r.c.id) ? 'var(--accent-a, rgba(90,140,255,0.16))' : 'transparent' }}>
                       <button type="button" className="ib" aria-label={label(r.c.key) + tx('common.colon') + (r.c.neg ? tx('filter.not') : tx('filter.is'))} title={r.c.neg ? tx('filter.not') : tx('filter.is')}
                         style={{ display: 'flex', padding: 0, border: 0, background: 'transparent' }} onClick={() => put(toggleNeg(filter, r.c.id))}>
@@ -345,6 +364,14 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
                   )))}
               </div>
             </div>
+            {menu && (
+              <ContextMenu x={menu.x} y={menu.y} label={tx('filter.list')} onPick={menuAct} onClose={() => setMenu(null)}
+                items={[
+                  { key: 'del', label: tx('filter.removeCond'), danger: true },
+                  ...(menu.ids.length > 1 ? [{ key: 'group', label: tx('filter.group'), disabled: !groupable(filter, menu.ids) }] : []),
+                  ...(menu.ids.some((id) => groupOf(id)) ? [{ key: 'ungroup', label: tx('filter.ungroupMenu') }] : []),
+                ]} />
+            )}
             {/* 可以加進清單的條件 */}
             <div style={{ flexGrow: 1, minWidth: 0, overflowY: 'auto' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 2 }}>

@@ -54,6 +54,7 @@ export const EN: Partial<Record<TextKey, string>> = {
   'filter.removeCond': 'Remove condition',
   'filter.group': 'Group',
   'filter.ungroup': 'Right-click to ungroup',
+  'filter.ungroupMenu': 'Ungroup',
   'filter.addCond': 'Add condition',
   'list.op.blank': 'Is Empty',
   'list.op.contains': 'Contains',
