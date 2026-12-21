@@ -38,9 +38,20 @@ const menuItem: React.CSSProperties = {
 };
 
 /** 打開或關掉雲端模式（打開前本地檔案有沒存的修改就先問）；step 是啟動畫面的進度 */
-async function setCloud(on: boolean, step?: (p: number, text: string) => void, reload = false) {
-  // 問「離開這個檔案前要儲存嗎？」：存或不存之後再打開（換團隊重新進入時不問：本來就在雲端模式）
-  if (on && !reload && isDirty()) { useStore.setState({ askSave: { kind: 'leave', target: null, go: () => void setCloud(true) }, fileMenuOpen: false }); return; }
+/**
+ * 換團隊（雲端模式中）：還沒寫回的修改寫進舊團隊 → 拿掉舊團隊的雲端字典 → 照新團隊讀取
+ * （檔案、專案、清單在 enterCloud 發現資料表換了時清掉）；不經過關掉雲端模式
+ */
+async function changeTeam() {
+  await flushAll();
+  await flushDicts();
+  removeDicts();
+  await enterCloud();
+}
+
+async function setCloud(on: boolean, step?: (p: number, text: string) => void) {
+  // 問「離開這個檔案前要儲存嗎？」：存或不存之後再打開
+  if (on && isDirty()) { useStore.setState({ askSave: { kind: 'leave', target: null, go: () => void setCloud(true) }, fileMenuOpen: false }); return; }
   setConfig({ on });
   if (on) {
     useStore.getState().set({ cloudMode: true });
@@ -648,7 +659,7 @@ async function start(step: (p: number, text: string) => void) {
       const sid = sidOf(url) ?? '';
       // 打字到一半（還不是有效的網址）不算；整個清空才算換成沒有資料表
       if (!useStore.getState().cloudMode || sid === useCloud.getState().active || (!sid && url.trim())) return;
-      void (async () => { await setCloud(false); await setCloud(true, undefined, true); })();
+      void changeTeam();
     }, 800);
   });
   // 雲端模式被別的地方關掉時，照正常流程收尾（寫回、拿掉雲端字典等）
