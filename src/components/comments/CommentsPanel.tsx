@@ -2,6 +2,7 @@
 // 面板用 position:absolute 填滿外層容器，外層容器的高度由版面決定（不會被訊息撐高）。
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { getInputDraft, putInputDraft } from '../../state/inputDrafts';
 import { AI_AUTHOR } from '../../model/aiNote';
 import type { KeyboardEvent as RKeyboardEvent, MouseEvent as RMouseEvent, CSSProperties, ReactNode } from 'react';
 import { formatTime, newCommentId, type CommentReply, type CommentThread } from '../../model/comments';
@@ -12,6 +13,8 @@ export interface CommentsPanelProps {
   entryKey: string;
   /** 唯讀的虛線區塊：原備註、設定 Google 表時另外抓的欄 */
   srcNotes?: { name: string; text: string; node?: React.ReactNode }[];
+  /** 搜尋中：留言裡命中搜尋的字標出來 */
+  hlText?: (text: string) => React.ReactNode;
   notes: CommentThread[];
   me: string;
   /** 改留言：給的是「拿最新的留言算出新的」，等使用者填名字的期間同步進來的留言才不會被蓋掉 */
@@ -85,7 +88,7 @@ const IDots = () => (
   <svg width={13} height={13} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="18.5" cy="12" r="2" /></svg>
 );
 
-export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, ensureName, readOnly = false }: CommentsPanelProps) {
+export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, ensureName, readOnly = false, hlText }: CommentsPanelProps) {
   const formatNow = nowIso;
   const gooId = useMemo(() => 'vgoo' + ++gooSeq, []);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -106,7 +109,9 @@ export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, en
   const [hl, setHl] = useState<string | null>(null);
   const [fade, setFade] = useState<string | null>(null);
   const [openResolved, setOpenResolved] = useState<Record<string, boolean>>({});
-  const [draft, setDraft] = useState<Record<Layer, string>>({ main: '', thread: '' });
+  // 打到一半的留言：離開這條再回來還在（記在本機）
+  const mainKey = 'cm:' + entryKey;
+  const [draft, setDraft] = useState<Record<Layer, string>>(() => ({ main: getInputDraft(mainKey) ?? '', thread: '' }));
   const [quote, setQuote] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ layer: Layer; id: string } | null>(null);
 
@@ -118,8 +123,12 @@ export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, en
   // 切換條目時重置（父層也建議用 key={entryKey}）
   useEffect(() => {
     setOv(null); setHover(null); setLeaving(null); setArmed(null); setHl(null); setFade(null);
-    setOpenResolved({}); setDraft({ main: '', thread: '' }); setQuote(null); setEdit(null);
+    setOpenResolved({}); setDraft({ main: getInputDraft('cm:' + entryKey) ?? '', thread: '' }); setQuote(null); setEdit(null);
   }, [entryKey]);
+
+  // 改留言時不記（那是原本的內容）
+  useEffect(() => { if (edit?.layer !== 'main') putInputDraft(mainKey, draft.main); }, [draft.main]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ov && edit?.layer !== 'thread') putInputDraft(mainKey + ':' + ov.id, draft.thread); }, [draft.thread]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const thread = ov ? notes.find((n) => n.id === ov.id) || null : null;
   useEffect(() => { if (ov && !thread) setOv(null); }, [ov, thread]);
@@ -159,7 +168,7 @@ export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, en
     const rect = fromEl ? relRect(fromEl) : { x: 0, y: 0, w: rootRef.current.clientWidth, h: 40 };
     setHover(null); setArmed(null); setQuote(null);
     setEdit((e) => (e && e.layer === 'thread' ? null : e));
-    setDraft((d) => ({ ...d, thread: '' }));
+    setDraft((d) => ({ ...d, thread: getInputDraft(mainKey + ':' + id) ?? '' }));
     setOv({ id, phase: 'from', rect, settled: false });
     requestAnimationFrame(() => requestAnimationFrame(() => {
       setOv((o) => (o && o.id === id ? { ...o, phase: 'open' } : o));
@@ -267,7 +276,7 @@ export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, en
                 <span className="vc-quote-t">{q ? q.msg.text : tx('cm.quoteGone')}</span>
               </button>
             )}
-            <span className="vc-text" style={{ color: dim ? 'var(--mute2)' : 'var(--text)' }}>{m.text}</span>
+            <span className="vc-text" style={{ color: dim ? 'var(--mute2)' : 'var(--text)' }}>{hlText ? hlText(m.text) : m.text}</span>
           </div>
 
           {hasTab && (
@@ -310,7 +319,7 @@ export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, en
       <button key={domId} type="button" id={domId} data-bub={domId} className="vc-collapsed" aria-label={tx('cm.collapsedOpen', { name: m.author, text: m.text })}
         onClick={() => setOpenResolved((o) => ({ ...o, [m.id]: true }))}>
         <ICheck />
-        <span className="vc-collapsed-t">{m.author}{tx('common.colon')}{m.text}</span>
+        <span className="vc-collapsed-t">{m.author}{tx('common.colon')}{hlText ? hlText(m.text) : m.text}</span>
         {n > 0 && <span className="vc-count">{n}</span>}
       </button>
     );

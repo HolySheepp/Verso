@@ -2350,7 +2350,7 @@ export function filterPassOf(s: State, fileDoc: FileDoc, sheet: Sheet): ((i: num
   const fileStd = fileStdFor(s.project, fileDoc);
   return (i) => {
     const e = sheet.entries[i];
-    const tags = [...(cfs.length ? matchedKeys(e, cfs) : []), ...(hasResolved(e) ? ['resolved'] : []), ...(inGroup.has(e.uid) ? ['group'] : []), ...(L?.chainOf.has(i) ? ['chain'] : [])];
+    const tags = [...(cfs.length ? matchedKeys(e, cfs) : []), ...(hasResolved(e) ? ['resolved'] : []), ...(inGroup.has(e.uid) ? ['group'] : []), ...(L?.chainOf.has(i) ? ['chain'] : []), ...(hasPendingUpdate(e) ? ['srcupd'] : [])];
     const issues = useIssues && visibleIssues(e, s.reported, s.checkSettings, fileStd).length > 0;
     return passesFilter(s.filter, effectiveMark(e), issues, hasNote(e), hasTalk(e), tags);
   };

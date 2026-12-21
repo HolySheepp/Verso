@@ -179,6 +179,8 @@ export const ZH = {
   'filter.group': '組成條件組', // 選到相鄰的條件時，左邊細線上的加號
   'filter.ungroup': '右鍵拆組', // 條件組左邊的細線（滑鼠提示）
   'filter.ungroupMenu': '取消分組', // 篩選條件右鍵選單
+  'filter.copy': '複製', // 篩選器頁籤右鍵選單
+  'filter.copyName': '{name} 副本', // 複製出來的篩選器名稱
   'filter.askSave': '「{name}」有未儲存的編輯，是否儲存？', // 改了篩選器沒儲存就切換頁籤
   'filter.addCond': '加入條件', // 篩選面板右邊每個條件（加進清單）
   'list.op.blank': '空白', // 自訂篩選條件的條件

@@ -387,6 +387,8 @@ export function EntryList() {
     const all = sheet.entries.map((e, i) => {
       let extra = cfs.length ? matchedKeys(e, cfs) : NO_EXTRA;
       if (hasResolved(e)) extra = [...extra, 'resolved'];
+      // 原文有還沒套用的更新（標記已經清掉、不顯示「原文更新」的也算）
+      if (hasPendingUpdate(e) && effectiveMark(e) !== 'srcupd') extra = [...extra, 'srcupd'];
       if (setsLayout) {
         const t = [...(inGroup.has(e.uid) ? ['group'] : []), ...(setsLayout.chainOf.has(i) ? ['chain'] : [])];
         if (t.length) extra = [...extra, ...t];

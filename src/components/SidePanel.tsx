@@ -823,6 +823,7 @@ function NotesSectionInner() {
         <div style={{ position: 'relative', flex: '1 1 0', minHeight: 100 }}>
           <CommentsPanel key={cur.uid} entryKey={cur.uid} notes={cur.comments ?? []} me={s.userName.trim()}
             srcNotes={[{ name: tx('cm.srcNote'), text: cur.noteBase ?? '' }, ...(cur.extraNotes ?? [])].map((x, k) => ({ ...x, node: sctx ? <HitText text={x.text} spans={rangesIn(sctx, cur, k === 0 ? 'note' : 'x:' + x.name, x.text)} /> : undefined }))}
+            hlText={sctx ? (t) => <HitText text={t} spans={rangesIn(sctx, cur, 'note', t)} /> : undefined}
             readOnly={mode === 'view'} ensureName={ensureUserName} onChange={(update) => s.setComments(cur.uid, update)} />
         </div>
       )}

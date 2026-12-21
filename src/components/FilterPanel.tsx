@@ -7,7 +7,7 @@ import { fz } from '../model/fonts';
 import { markName, markVisual } from '../model/marks';
 import { hasPlugin } from '../plugins/has';
 import type { MarkId } from '../model/types';
-import { currentFilterSets, currentFilters, currentOf, setsOn, useStore } from '../state/store';
+import { currentFilterSets, currentFilters, currentOf, fileKeyOf, setsOn, useStore } from '../state/store';
 import { addCond, condsOf, filterOn, groupable, isGroup, makeGroup, newNodeId, removeCond, rowsOf, sameFilter, toggleJoin, toggleNeg, ungroup, EMPTY_FILTER, type FilterSet } from '../model/filterExpr';
 import { useArm } from './useArm';
 import { RenameInput } from './RenameInput';
@@ -18,6 +18,7 @@ import { FILTER_OPS, filterKey, newFilterId, type CustomFilter, type FilterOp } 
 import { Select } from './Select';
 import { ContextMenu } from './ContextMenu';
 import { ConfirmDialog } from './ConfirmDialog';
+import { getInputDraft, putInputDraft } from '../state/inputDrafts';
 import { MarkIcon } from './MarkIcon';
 import { IconCheck, IconPen, IconPlus, IconTrash, IconWarn, IconWinClose } from './icons';
 
@@ -73,11 +74,16 @@ export function FadeLabel({ text }: { text: string }) {
 }
 
 /** 自訂篩選條件的設定（新增或編輯）：哪一欄、什麼條件、內容、名稱 */
-function CustomForm({ init, cols, onDone }: { init: CustomFilter | null; cols: { value: string; label: string }[]; onDone(f: CustomFilter | null): void }) {
-  const [col, setCol] = useState(init?.col ?? 'tgt');
-  const [op, setOp] = useState<FilterOp>(init?.op ?? 'contains');
-  const [value, setValue] = useState(init?.value ?? '');
-  const [name, setName] = useState(init?.name ?? '');
+function CustomForm({ init, cols, onDone: done, draftKey }: { init: CustomFilter | null; cols: { value: string; label: string }[]; onDone(f: CustomFilter | null): void; draftKey: string }) {
+  // 新增時設定到一半的：離開再回來還在（記在本機）
+  type Draft = { col: string; op: FilterOp; value: string; name: string };
+  const d0 = init ? undefined : getInputDraft<Draft>(draftKey);
+  const [col, setCol] = useState(init?.col ?? d0?.col ?? 'tgt');
+  const [op, setOp] = useState<FilterOp>(init?.op ?? d0?.op ?? 'contains');
+  const [value, setValue] = useState(init?.value ?? d0?.value ?? '');
+  const [name, setName] = useState(init?.name ?? d0?.name ?? '');
+  useEffect(() => { if (!init) putInputDraft(draftKey, { col, op, value, name }, !name.trim() && !value.trim()); }, [col, op, value, name]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onDone = (f: CustomFilter | null) => { if (!init) putInputDraft(draftKey, null); done(f); };
   const ok = !!name.trim() && (op === 'blank' || !!value.trim());
   const submit = (ev: React.FormEvent) => { ev.preventDefault(); if (ok) onDone({ id: init?.id ?? newFilterId(), name: name.trim(), col, op, value: op === 'blank' ? '' : value }); };
   const ib: React.CSSProperties = { width: 30, height: 30, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 7, color: 'var(--text2)' };
@@ -272,6 +278,17 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
       useStore.getState().set({ filterDrafts: d });
     }
   };
+  // 篩選器頁籤的右鍵選單：複製（條件一樣的新篩選器，存在本地）
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const copyTab = (id: string) => {
+    const st = useStore.getState();
+    const src = sets.find((x) => x.id === id);
+    const expr = id === tab ? filter : st.filterDrafts[id] ?? src?.expr ?? EMPTY_FILTER;
+    const base = tx('filter.copyName', { name: src?.name ?? tx('filter.default') });
+    let name = base;
+    for (let n = 2; sets.some((x) => x.name === name); n++) name = base + ' ' + n;
+    st.saveFilterSet({ id: newNodeId(), name, expr });
+  };
   const addTab = () => leave(() => { const id = newSet(EMPTY_FILTER); useStore.getState().selectFilterTab(id); setRenaming(id); });
   // 默認的「儲存」：另存成新的篩選器（默認自己的清單不動）；其他篩選器：存下修改
   const save = () => {
@@ -298,11 +315,11 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
           {/* 篩選器頁籤；右邊是這個篩選器的本地／公開、儲存、刪除 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6, borderBottom: '1px solid var(--line)' }}>
             <div role="tablist" aria-label={tx('filter.tabs')} style={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0, overflowX: 'auto', flexShrink: 1 }}>
-              <button type="button" role="tab" aria-selected={tab === ''} className="dd" style={tabBtn(tab === '')} onClick={() => goTab('')}>{tx('filter.default')}</button>
+              <button type="button" role="tab" aria-selected={tab === ''} className="dd" style={tabBtn(tab === '')} onClick={() => goTab('')} onContextMenu={(ev) => { ev.preventDefault(); setTabMenu({ x: ev.clientX, y: ev.clientY, id: '' }); }}>{tx('filter.default')}</button>
               {sets.map((x) => (renaming === x.id
                 ? <RenameInput key={x.id} initial={x.name} validate={() => ""} label={tx("filter.rename")} onDone={(v) => { setRenaming(null); const name = v?.trim(); if (name && name !== x.name) useStore.getState().saveFilterSet({ ...x, name }); }} style={{ width: 120, height: 26, flexShrink: 0 }} />
                 : <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} className="dd" style={tabBtn(tab === x.id)} title={x.name}
-                    onClick={() => goTab(x.id)} onDoubleClick={() => setRenaming(x.id)}>{x.name}</button>))}
+                    onClick={() => goTab(x.id)} onDoubleClick={() => setRenaming(x.id)} onContextMenu={(ev) => { ev.preventDefault(); setTabMenu({ x: ev.clientX, y: ev.clientY, id: x.id }); }}>{x.name}</button>))}
             </div>
             <button type="button" className="ib" aria-label={tx('filter.add')} title={tx('filter.add')} style={iconBtn} onClick={addTab}><IconPlus size={14} /></button>
             <span style={{ flexGrow: 1 }} />
@@ -381,6 +398,11 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
                   )))}
               </div>
             </div>
+            {tabMenu && (
+              <ContextMenu x={tabMenu.x} y={tabMenu.y} label={tx('filter.tabs')} onClose={() => setTabMenu(null)}
+                onPick={(k) => { if (k === 'copy') copyTab(tabMenu.id); setTabMenu(null); }}
+                items={[{ key: 'copy', label: tx('filter.copy') }]} />
+            )}
             {ask && (
               <ConfirmDialog zIndex={60} title={tx('app.025')} body={tx('filter.askSave', { name: cur?.name ?? '' })}
                 choices={[
@@ -426,7 +448,7 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
               </div>
             </div>
           </div>
-          {form && <CustomForm key={form.edit?.id ?? 'new'} init={form.edit} cols={cfCols} onDone={saveCf} />}
+          {form && <CustomForm key={(form.edit?.id ?? 'new') + ':' + tab} init={form.edit} cols={cfCols} onDone={saveCf} draftKey={'cf:' + fileKeyOf(currentOf(useStore.getState()).fileDoc) + ':' + tab} />}
           {clearArm.tip}{delArm.tip}
         </div>
       )}

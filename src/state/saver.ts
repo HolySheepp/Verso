@@ -2,6 +2,7 @@
 // 自動存檔只寫「暫存復原」（存檔資料夾裡的隱藏資料夾），正式的 xlsx 只在手動儲存時才寫；
 // 選「不儲存」就退回上次手動儲存的內容。字典不受影響，改了就馬上存。
 import { tx } from '../i18n';
+import { clearInputDrafts } from './inputDrafts';
 import { runBeforeExit } from '../plugins/hooks';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -673,6 +674,7 @@ async function finishAndClose() {
 
 /** 軟體要結束前（關閉、更新）：字典、專案設定（含目前位置）、軟體設定都寫進去 */
 export async function flushBeforeExit() {
+  clearInputDrafts();
   await runBeforeExit();
   await saveDicts();
   const p = useStore.getState().project;
