@@ -236,7 +236,6 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
     if (canGroup) { const g = order.filter((x) => sel.includes(x)); span(g[0], g[g.length - 1], 'cand', true); }
     setLines((old) => (JSON.stringify(old) === JSON.stringify(out) ? old : out));
   });
-  const [mouseY, setMouseY] = useState<number | null>(null);
   // 面板放在條目欄裡：條目欄矮的時候清單跟著變矮（不超出條目欄）
   const [room, setRoom] = useState(BODY_H);
   useLayoutEffect(() => {
@@ -367,11 +366,10 @@ export function FilterPanel({ counts }: { counts: Record<string, number> }) {
                 {lines.map((l) => (l.cand
                   ? (
                     <div key={l.id} role="button" aria-label={tx('filter.group')} title={tx('filter.group')}
-                      onMouseMove={(ev) => setMouseY(ev.clientY - ev.currentTarget.getBoundingClientRect().top)} onMouseLeave={() => setMouseY(null)}
                       onClick={doGroup} onContextMenu={(ev) => { ev.preventDefault(); doGroup(); }}
                       style={{ position: 'absolute', left: 1, top: l.top, width: GUT, height: l.h, cursor: 'pointer' }}>
                       <span style={{ position: 'absolute', left: GUT / 2 - 1, top: 0, bottom: 0, width: 2, borderRadius: 1, background: 'var(--accent2)', opacity: 0.7 }} />
-                      <span style={{ position: 'absolute', left: 0, top: Math.max(0, Math.min(l.h - GUT, (mouseY ?? l.h / 2) - GUT / 2)), width: GUT, height: GUT, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '50%', background: 'var(--accent)', color: '#ffffff' }}>
+                      <span style={{ position: 'absolute', left: 0, top: Math.max(0, (l.h - GUT) / 2), width: GUT, height: GUT, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '50%', background: 'var(--accent)', color: '#ffffff' }}>
                         <IconPlus size={9} sw={3} />
                       </span>
                     </div>
