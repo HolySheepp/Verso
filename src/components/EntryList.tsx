@@ -1,3 +1,4 @@
+import { filterOn } from '../model/filterExpr';
 import { tx } from '../i18n';
 import { plugins } from '../plugins/registry';
 import { rowHook } from '../plugins/hooks';
@@ -389,7 +390,7 @@ export function EntryList() {
 
   // 要畫的項目（條目、收起組、條目串）；visible 是畫面上算一列的條目，posOf 是條目 → 第幾項（藏在收起的組、串裡的指向那一項）
   const { items, visible, posOf } = useMemo(() => {
-    const filtering = Object.keys(filter).length > 0;
+    const filtering = filterOn(filter);
     if (!setsActive) {
       const rows = !filtering ? all : all.filter(({ m, issues, note, talk, extra }) => passesFilter(filter, m, issues.length > 0, note, talk, extra));
       const items: Item[] = rows.map((r) => ({ t: 'row', key: r.e.uid, i: r.i, depth: 0 }));

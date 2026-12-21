@@ -13,6 +13,7 @@ import { tx } from '../../i18n';
 import { fieldsToColumns } from '../../model/importSel';
 import { columnsToEntries } from '../../model/paste';
 import { SHARED, type CloudProgress, type CustomMark, type Entry, type FileDoc, type Sheet } from '../../model/types';
+import { mergeFilters } from '../../model/customFilter';
 import { textToVerify, verifyToText } from '../../model/verify';
 import { currentOf, isShown, setsOn, sheetLayout, showToast, useStore } from '../../state/store';
 import { fillTemplate, normalizeGroups } from '../../model/entrySets';
@@ -223,7 +224,8 @@ const setsTimer = new Map<string, ReturnType<typeof setTimeout>>();
 /** 讀進來的分頁換上資料表記的收起組、條目串切割（條目用「ID 第幾個」對回來）；沒有變就用原本的物件 */
 function withSets(sid: string, sh: Sheet, prev: Sheet | undefined, cs: CloudSets | undefined): Sheet {
   let groups: Sheet['groups'], cuts: Sheet['chainCuts'];
-  const filters = setsDirty.has(sid) ? prev?.filters : cs?.filters?.length ? cs.filters : undefined;
+  // 自訂篩選條件改成整個檔案共用（記在檔案上），頁簽上不再放
+  const filters = undefined;
   if (setsDirty.has(sid)) { groups = prev?.groups; cuts = prev?.chainCuts; }
   else {
     const uidOf = new Map<string, string>();
@@ -265,10 +267,10 @@ async function saveSets(sid: string) {
       .map((g) => ({ id: g.id, name: g.name, from: keyOf(g.uids[0]), to: keyOf(g.uids[g.uids.length - 1]), ...(g.auto ? { auto: true } : {}) }))
       .filter((g): g is { id: string; name: string; from: string; to: string; auto?: true } => !!g.from && !!g.to);
     const cuts = (sh.chainCuts ?? []).map(keyOf).filter((k): k is string => !!k);
-    const filters = sh.filters ?? [];
-    if (groups.length || cuts.length || filters.length) sets[String(sh.gid)] = { ...(groups.length ? { groups } : {}), ...(cuts.length ? { cuts } : {}), ...(filters.length ? { filters } : {}) };
+    if (groups.length || cuts.length) sets[String(sh.gid)] = { ...(groups.length ? { groups } : {}), ...(cuts.length ? { cuts } : {}) };
   }
-  const next: CloudSheet = { ...conf, sets: Object.keys(sets).length ? sets : undefined };
+  // 自訂篩選條件、公開的篩選器：整個檔案一份
+  const next: CloudSheet = { ...conf, sets: Object.keys(sets).length ? sets : undefined, filters: f.filters?.length ? f.filters : undefined, filterSets: f.filterSets?.length ? f.filterSets : undefined };
   const { cfg, shared } = useCloud.getState();
   if (cfg.sheets.some((x) => x.sid === sid)) setConfig({ sheets: cfg.sheets.map((x) => (x.sid === sid ? next : x)) });
   useCloud.setState({ shared: shared.map((x) => (x.sid === sid ? next : x)) });
@@ -635,9 +637,15 @@ async function loadSheetInner(sid: string, quiet: boolean, retry: boolean): Prom
     ensureProjects([conf.project]);
     const project = conf.project || SHARED;
     void p;
-    const unchanged = prev && prev.name === m.title && prev.sheets.length === sheets.length && sheets.every((s, i) => s === prev.sheets[i]);
+    // 整個檔案的自訂篩選條件、公開的篩選器（這台電腦改了還沒寫進資料表的話用自己的；舊版記在各頁簽的合成一組）
+    const c1 = confOf(sid) ?? conf;
+    const same = <T>(a: T | undefined, b: T | undefined) => (JSON.stringify(a ?? null) === JSON.stringify(b ?? null) ? b : a);
+    const ff0 = setsDirty.has(sid) ? prev?.filters : c1.filters ?? mergeFilters(Object.values(c1.sets ?? {}).map((x) => x.filters ?? []));
+    const fileFilters = same(ff0?.length ? ff0 : undefined, prev?.filters);
+    const fileSets = same(setsDirty.has(sid) ? prev?.filterSets : c1.filterSets?.length ? c1.filterSets : undefined, prev?.filterSets);
+    const unchanged = prev && prev.name === m.title && prev.sheets.length === sheets.length && sheets.every((s, i) => s === prev.sheets[i]) && fileFilters === prev.filters && fileSets === prev.filterSets;
     if (unchanged) { loaded.add(sid); return true; }
-    const doc: FileDoc = { ...(cur0 ?? {}), fid: fidOf(sid), cloud: { sid }, name: m.title, project: cur0?.project ?? project, sheets, lengthStd: conf.lengthStd, ...(conf.skill ? { skill: true } : { skill: undefined }) };
+    const doc: FileDoc = { ...(cur0 ?? {}), fid: fidOf(sid), cloud: { sid }, name: m.title, project: cur0?.project ?? project, sheets, lengthStd: conf.lengthStd, ...(conf.skill ? { skill: true } : { skill: undefined }), filters: fileFilters, filterSets: fileSets };
     const cur = useStore.getState().project!;
     const at = cur.files.findIndex((f) => f.fid === doc.fid);
     asInternal(() => useStore.setState({ project: { ...cur, files: at >= 0 ? cur.files.map((f, i) => (i === at ? doc : f)) : [...cur.files, doc] } }));
@@ -1059,7 +1067,7 @@ export function watchStore() {
           }
         }
         // 收起組、條目串切割改了：記進資料表（大家共用）
-        if (!internal && was && !was.cloud?.stub && !f.cloud?.stub && f.sheets.some((sh) => { const o = was.sheets.find((x) => x.gid === sh.gid); return !!o && (o.groups !== sh.groups || o.chainCuts !== sh.chainCuts || o.filters !== sh.filters); })) saveSetsSoon(sid);
+        if (!internal && was && !was.cloud?.stub && !f.cloud?.stub && (was.filters !== f.filters || was.filterSets !== f.filterSets || f.sheets.some((sh) => { const o = was.sheets.find((x) => x.gid === sh.gid); return !!o && (o.groups !== sh.groups || o.chainCuts !== sh.chainCuts); }))) saveSetsSoon(sid);
         // 檔案的長度標準、專案改了：記進資料表（大家共用）
         if (was && !f.cloud?.stub && !was.cloud?.stub && (stdToText(was.lengthStd) !== stdToText(f.lengthStd) || was.project !== f.project)) void saveSheetMeta(sid, f);
       });

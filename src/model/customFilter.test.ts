@@ -30,3 +30,13 @@ describe('自訂篩選條件', () => {
     expect(matchFilter(E({ extraNotes: [{ name: '說明', text: '技能' }] }), F('x:說明', 'contains', '技能'))).toBe(true);
   });
 });
+
+describe('舊版各頁簽的自訂條件合成整個檔案一組', () => {
+  it('一樣的只留一個', async () => {
+    const { mergeTabFilters } = await import('./customFilter');
+    const a = { id: 'a', name: 'A', col: 'tgt', op: 'contains' as const, value: 'x' };
+    const out = mergeTabFilters({ 'f1|S1': [a], 'f1|S2': [{ ...a, id: 'b' }, { ...a, id: 'c', value: 'y' }], f2: [a] });
+    expect(out.f1.map((x) => x.id)).toEqual(['a', 'c']);
+    expect(out.f2.length).toBe(1);
+  });
+});

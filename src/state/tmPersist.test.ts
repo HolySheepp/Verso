@@ -7,7 +7,7 @@ async function setup() {
   const b = memoryBackend();
   setTmBackend(b);
   const doc: FileDoc = { fid: 'f1', name: 'A', project: 'P', sheets: [{ name: 'S', entries: [] }] };
-  useStore.setState({ cloudMode: false, mode: 'translate', saveRoot: '/r' + Math.random(), project: { files: [doc], customMarks: [], nextMarkId: 1, glossary: [], dicts: [], projects: ['P', '共用'], refs: [] }, file: 0, sheetBy: {}, selBy: { '0:0': 0 }, filter: {} } as never);
+  useStore.setState({ cloudMode: false, mode: 'translate', saveRoot: '/r' + Math.random(), project: { files: [doc], customMarks: [], nextMarkId: 1, glossary: [], dicts: [], projects: ['P', '共用'], refs: [] }, file: 0, sheetBy: {}, selBy: { '0:0': 0 }, filter: { nodes: [], joins: [] } } as never);
   startTm();
   await loadTm(useStore.getState().saveRoot);
   return b;

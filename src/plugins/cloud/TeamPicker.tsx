@@ -12,6 +12,7 @@ import { errText, sidOf } from './api';
 import { useCloud, type CloudTeam } from './config';
 import { leaveTeam, NoAccess, patchTeam, readTeamName, checkWrite, switchTeam, teamLabel, teamUrl, writeTeamName } from './teams';
 import { setConfig } from './config';
+import { portalHost, useArm } from '../../components/useArm';
 
 const actBtn: React.CSSProperties = {
   width: 26, height: 26, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'transparent', border: 0, borderRadius: 6, color: 'var(--mute)',
@@ -24,32 +25,6 @@ const menuItem: React.CSSProperties = {
 const ghost: React.CSSProperties = { height: 34, padding: '0 16px', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 8, fontSize: fz(13) };
 const primary: React.CSSProperties = { height: 34, padding: '0 18px', background: 'var(--primary)', border: 0, borderRadius: 8, color: '#ffffff', fontSize: fz(13), fontWeight: 600 };
 const noAccessText = (e: unknown) => (e instanceof NoAccess ? tx('team.noAccess') : errText(e));
-const portalHost = () => document.querySelector('.vd') ?? document.body;
-
-/** 按一次變紅，滑鼠旁邊出現「再次點擊移除」，再按一次才執行（跟刪除備註一樣）；滑鼠離開就取消 */
-function useArm() {
-  const [armed, setArmed] = useState<string | null>(null);
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const reset = () => { setArmed(null); setPos(null); };
-  return {
-    armed,
-    reset,
-    click: (key: string, run: () => void, ev: React.MouseEvent) => {
-      if (armed === key) { reset(); run(); return; }
-      setArmed(key);
-      // 位置換算成 App 裡的座標（介面有縮放）
-      const host = portalHost() as HTMLElement;
-      const r = host.getBoundingClientRect();
-      const sc = r.width / (host.offsetWidth || r.width) || 1;
-      setPos({ x: Math.round((ev.clientX - r.left) / sc + 12), y: Math.round(Math.max(4, (ev.clientY - r.top) / sc - 34)) });
-    },
-    tip: armed && pos ? createPortal(
-      <div role="status" style={{ position: 'fixed', left: pos.x, top: pos.y, zIndex: 80, pointerEvents: 'none', padding: '4px 8px', whiteSpace: 'nowrap', background: 'var(--pop)', border: '1px solid var(--line4)', borderRadius: 6, boxShadow: '0 6px 16px rgba(0,0,0,0.3)', fontSize: fz(11.5), fontWeight: 500, color: 'var(--errtx)' }}>
-        {tx('team.removeAgain')}
-      </div>, portalHost()) : null,
-  };
-}
-
 export function TeamPicker() {
   const cfg = useCloud((s) => s.cfg);
   const teams = cfg.teams ?? [];
@@ -59,7 +34,7 @@ export function TeamPicker() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [config, setConfigOf] = useState<string | null>(null);
-  const arm = useArm();
+  const arm = useArm(tx('team.removeAgain'));
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -184,7 +159,7 @@ function TeamConfig({ team, onClose }: { team: CloudTeam; onClose(): void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [ask, setAsk] = useState(false);
-  const arm = useArm();
+  const arm = useArm(tx('team.removeAgain'));
   // 打開時讀最新的團隊名稱（別人可能改過）
   useEffect(() => {
     let alive = true;

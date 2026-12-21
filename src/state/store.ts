@@ -19,19 +19,19 @@ import { maxOf, minOf } from '../model/num';
 import { absorbVerified, buildDisplay, createGroup, findChains, mergeGroups, newGroupId, normalizeGroups, splitGroup, spreadEdit, stripTagDigits, fillBareTags, fillTemplate, type Chain, type EntryGroup } from '../model/entrySets';
 import { tidyOnLeave } from '../model/aiNote';
 import { matchedKeys, type CustomFilter } from '../model/customFilter';
+import { EMPTY_FILTER, dropKeys, filterOn, passes, usedKeys, type Filter, type FilterSet } from '../model/filterExpr';
+export type { Filter } from '../model/filterExpr';
 import { entryFits } from '../model/cellLimit';
 import { wordEdits } from '../model/wordDiff';
 
-/** 條目欄的篩選：條件（標記 id 或 'issues'）→ 1 勾選、-1 排除；沒列的是不選，空的就是全部 */
-export type Filter = Record<string, 1 | -1>;
-/** 一條在篩選下看不看得到：符合任一排除的不顯示；有勾選時要符合其中之一 */
 /** 篩選「有已解決的對話」（雲端檔案的留言） */
 export const hasResolved = (e: Entry) => !!e.comments?.some((t) => t.resolved || t.replies.some((r) => r.resolved));
+/** 一條在篩選下看不看得到（條件清單照且／或算） */
 export function passesFilter(f: Filter, mark: string, issues: boolean, note = false, talk = false, extra: string[] = []): boolean {
-  if (f[mark] === -1 || (issues && f.issues === -1) || (note && f.note === -1) || (talk && f.talk === -1) || extra.some((k) => f[k] === -1)) return false;
-  const inc = Object.values(f).includes(1);
-  return !inc || f[mark] === 1 || (issues && f.issues === 1) || (note && f.note === 1) || (talk && f.talk === 1) || extra.some((k) => f[k] === 1);
+  return passes(f, (k) => k === mark || (k === 'issues' ? issues : k === 'note' ? note : k === 'talk' ? talk : extra.includes(k)));
 }
+/** 換檔案時：篩選回到空的默認篩選器 */
+export const NO_FILTER = { filter: EMPTY_FILTER, filterTab: '', filterDrafts: {} as Record<string, Filter> };
 /** 新增詞條預設加到哪裡：這個專案上次加的字典（還在的話），不然是這個專案的第一本字典 */
 export function termTarget(s: State): { proj: string; dict: string } {
   const current = currentProjectOf(s);
@@ -41,13 +41,22 @@ export function termTarget(s: State): { proj: string; dict: string } {
   return { proj: current, dict: dicts.find((d) => d.project === current)?.name ?? '' };
 }
 
-/** 目前頁簽的自訂篩選條件（雲端檔案記在頁簽裡、跟同事共享；本機檔案記在自己的電腦） */
+/** 目前檔案的自訂篩選條件（整個檔案共用；雲端檔案記在資料表、跟同事共享，本機檔案記在自己的電腦） */
 export function currentFilters(s: Pick<State, 'project' | 'file' | 'sheetBy' | 'selBy' | 'localFilters'> & { cloudMode?: boolean }): CustomFilter[] {
-  const { fileDoc, sheet } = currentOf(s);
-  return fileDoc.cloud ? sheet.filters ?? NO_FILTERS : s.localFilters[localFilterKey(fileDoc, sheet)] ?? NO_FILTERS;
+  const { fileDoc } = currentOf(s);
+  return fileDoc.cloud ? fileDoc.filters ?? NO_FILTERS : s.localFilters[fileKeyOf(fileDoc)] ?? NO_FILTERS;
 }
 const NO_FILTERS: CustomFilter[] = [];
-const localFilterKey = (f: FileDoc, sh: Sheet) => `${f.fid ?? f.project + '/' + f.name}|${sh.name}`;
+/** 記在自己電腦上的篩選設定用哪個名字認檔案 */
+export const fileKeyOf = (f: FileDoc) => f.fid ?? f.project + '/' + f.name;
+/** 目前檔案存起來的篩選器（公開的記在資料表，本機的記在自己的電腦），照建立的順序 */
+export function currentFilterSets(s: Pick<State, 'project' | 'file' | 'sheetBy' | 'selBy' | 'localFilterSets'>): FilterSet[] {
+  const { fileDoc } = currentOf(s);
+  const mine = s.localFilterSets[fileKeyOf(fileDoc)] ?? [];
+  const pub = fileDoc.cloud ? fileDoc.filterSets ?? [] : [];
+  if (!pub.length) return mine;
+  return [...pub.map((x) => ({ ...x, pub: true })), ...mine.filter((x) => !pub.some((y) => y.id === x.id))].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
 /** 篩選「有備註」（條目左邊的單個對話氣泡）：雲端檔案看原本的備註、另外抓的欄，本機檔案看備註有沒有字 */
 export const hasNote = (e: Entry) => (e.comments ? !!e.noteBase?.trim() || !!e.extraNotes?.some((x) => x.text.trim()) : !!e.note.trim());
 /** 篩選「有未解決的對話」（雲端檔案，條目左邊的兩個對話氣泡） */
@@ -171,7 +180,12 @@ interface State {
   sheetBy: Record<number, number>;
   /** 各頁簽目前選到的條目，key 為「檔案:頁簽」 */
   selBy: Record<string, number>;
+  /** 目前的篩選（正在看的篩選器的條件清單，可能還沒儲存） */
   filter: Filter;
+  /** 正在看哪個篩選器：'' 是默認，其他是篩選器 id */
+  filterTab: string;
+  /** 其他篩選器還沒儲存的修改（換篩選器頁籤時記著，換檔案時清掉） */
+  filterDrafts: Record<string, Filter>;
   side: SideTab;
   mode: Mode;
   /** 各模式「標記並下一條」要留下的標記 */
@@ -303,8 +317,10 @@ interface State {
   setOpen: Record<string, 1>;
   /** 收起組名稱正在輸入的那一組（剛建立時） */
   groupNaming: string | null;
-  /** 本機檔案各頁簽的自訂篩選條件 */
+  /** 本機檔案的自訂篩選條件（檔案 → 條件） */
   localFilters: Record<string, CustomFilter[]>;
+  /** 記在自己電腦上的篩選器（檔案 → 篩選器） */
+  localFilterSets: Record<string, FilterSet[]>;
   /** 各專案上次新增詞條時加到哪個專案的哪本字典 */
   lastDict: Record<string, { proj: string; dict: string }>;
   /** 打開貼入字典視窗時預先填好的原文、譯文 */
@@ -313,8 +329,13 @@ interface State {
   openTerm(term: string, en: string): void;
   /** 打開貼入字典視窗，填好原文、譯文 */
   openDictPaste(pairs: [string, string][]): void;
-  /** 換掉目前頁簽的自訂篩選條件（拿掉的條件也從篩選裡拿掉） */
-  setSheetFilters(list: CustomFilter[]): void;
+  /** 換掉目前檔案的自訂篩選條件（拿掉的條件也從篩選裡拿掉） */
+  setFileFilters(list: CustomFilter[]): void;
+  /** 換到某個篩選器頁籤（'' 是默認）；目前的修改先記著 */
+  selectFilterTab(id: string): void;
+  /** 新增或儲存一個篩選器（pub 決定存在資料表還是自己的電腦） */
+  saveFilterSet(set: FilterSet): void;
+  deleteFilterSet(id: string): void;
   /** 選到的條目收成一組；回傳新組的 id（不能收時是 null） */
   collapseRows(indices: number[]): string | null;
   renameGroup(id: string, name: string): void;
@@ -1073,7 +1094,7 @@ export const useStore = create<Store>((set, get) => {
     file: 0,
     sheetBy: {},
     selBy: {},
-    filter: {},
+    ...NO_FILTER,
     side: 'general',
     mode: 'translate',
     stamps: {},
@@ -1150,6 +1171,7 @@ export const useStore = create<Store>((set, get) => {
     setOpen: {},
     groupNaming: null,
     localFilters: {},
+    localFilterSets: {},
     lastDict: {},
     dictPasteInit: null,
     cloudMode: false,
@@ -1185,7 +1207,7 @@ export const useStore = create<Store>((set, get) => {
       if (f < 0 || f >= n) return;
       if (f !== get().file) { leaveCurrent(); inheritStd(get().file, f); }
       // 換檔案時篩選回到全部（同一個檔案裡換頁簽才保留）
-      set({ file: f, cellSel: null, ...(f !== get().file ? { filter: {} } : {}), ...noPopups, ...noView });
+      set({ file: f, cellSel: null, ...(f !== get().file ? NO_FILTER : {}), ...noPopups, ...noView });
     },
 
     setSheet(sh) {
@@ -1331,7 +1353,7 @@ export const useStore = create<Store>((set, get) => {
       replaceFile(s.file, { ...f, sheets: [...f.sheets.slice(0, after + 1), ...sheets, ...f.sheets.slice(after + 1)] });
       // 插入位置後面的頁簽，記著的選取位置跟著往後移；新頁簽從第一條開始
       const selBy = shiftSheetSel(get().selBy, s.file, (sh) => (sh > after ? sh + sheets.length : sh));
-      set({ selBy, sheetBy: { ...get().sheetBy, [s.file]: after + 1 }, cellSel: null, pasteInsert: null, pasteOpen: false, filter: {}, ...noPopups, ...noView });
+      set({ selBy, sheetBy: { ...get().sheetBy, [s.file]: after + 1 }, cellSel: null, pasteInsert: null, pasteOpen: false, ...noPopups, ...noView });
     },
 
     next() {
@@ -1546,16 +1568,65 @@ export const useStore = create<Store>((set, get) => {
     },
 
     // ---- 收起組與條目串 ----
-    setSheetFilters(list) {
+    setFileFilters(list) {
       const s = get();
-      const { fileDoc, sheet } = cur();
+      const { fileDoc } = cur();
       if (!s.project) return;
       // 拿掉的條件也從目前的篩選裡拿掉
       const ids = new Set(list.map((f) => 'u:' + f.id));
-      const filter = Object.fromEntries(Object.entries(s.filter).filter(([k]) => !k.startsWith('u:') || ids.has(k)));
-      if (fileDoc.cloud) setLayout(() => ({ filters: list.length ? list : undefined }));
-      else set({ localFilters: { ...s.localFilters, [localFilterKey(fileDoc, sheet)]: list } });
-      set({ filter });
+      const gone = (k: string) => k.startsWith('u:') && !ids.has(k);
+      if (fileDoc.cloud) {
+        const p = s.project;
+        set({ project: { ...p, files: p.files.map((f, i) => (i === s.file ? { ...f, filters: list.length ? list : undefined } : f)) } });
+      } else set({ localFilters: { ...s.localFilters, [fileKeyOf(fileDoc)]: list } });
+      set({ filter: dropKeys(get().filter, gone), filterDrafts: Object.fromEntries(Object.entries(get().filterDrafts).map(([k, v]) => [k, dropKeys(v, gone)])) });
+    },
+
+    selectFilterTab(id) {
+      const s = get();
+      if (id === s.filterTab) return;
+      const saved = currentFilterSets(s).find((x) => x.id === id)?.expr;
+      const drafts = { ...s.filterDrafts, [s.filterTab]: s.filter };
+      const filter = drafts[id] ?? saved ?? EMPTY_FILTER;
+      delete drafts[id];
+      set({ filterTab: id, filter, filterDrafts: drafts, cellSel: null });
+    },
+
+    saveFilterSet(fs) {
+      const s = get();
+      const { fileDoc } = cur();
+      const p = s.project;
+      if (!p) return;
+      const key = fileKeyOf(fileDoc);
+      const pub = !!fileDoc.cloud && !!fs.pub;
+      const clean: FilterSet = { id: fs.id, name: fs.name, expr: fs.expr };
+      const mine = (s.localFilterSets[key] ?? []).filter((x) => x.id !== fs.id);
+      const shared = (fileDoc.filterSets ?? []).filter((x) => x.id !== fs.id);
+      const upsert = (list: FilterSet[], old: FilterSet[]) => { const at = old.findIndex((x) => x.id === fs.id); return at >= 0 ? [...list.slice(0, at), clean, ...list.slice(at)] : [...list, clean]; };
+      const nextMine = pub ? mine : upsert(mine, s.localFilterSets[key] ?? []);
+      const nextShared = pub ? upsert(shared, fileDoc.filterSets ?? []) : shared;
+      if (nextMine.length !== (s.localFilterSets[key] ?? []).length || !pub) set({ localFilterSets: { ...s.localFilterSets, [key]: nextMine } });
+      if (fileDoc.cloud && (pub || shared.length !== (fileDoc.filterSets ?? []).length)) {
+        set({ project: { ...p, files: p.files.map((f, i) => (i === s.file ? { ...f, filterSets: nextShared.length ? nextShared : undefined } : f)) } });
+      }
+    },
+
+    deleteFilterSet(id) {
+      const s = get();
+      const { fileDoc } = cur();
+      const p = s.project;
+      if (!p) return;
+      const key = fileKeyOf(fileDoc);
+      if ((s.localFilterSets[key] ?? []).some((x) => x.id === id)) set({ localFilterSets: { ...s.localFilterSets, [key]: s.localFilterSets[key].filter((x) => x.id !== id) } });
+      if (fileDoc.filterSets?.some((x) => x.id === id)) {
+        const left = fileDoc.filterSets.filter((x) => x.id !== id);
+        set({ project: { ...p, files: p.files.map((f, i) => (i === s.file ? { ...f, filterSets: left.length ? left : undefined } : f)) } });
+      }
+      const drafts = { ...get().filterDrafts };
+      delete drafts[id];
+      // 刪掉正在看的篩選器：回到默認
+      if (s.filterTab === id) set({ filterTab: '', filter: drafts[''] ?? EMPTY_FILTER, filterDrafts: Object.fromEntries(Object.entries(drafts).filter(([k]) => k !== '')) });
+      else set({ filterDrafts: drafts });
     },
 
     collapseRows(indices) {
@@ -1751,8 +1822,7 @@ export const useStore = create<Store>((set, get) => {
         })),
       }));
       // 篩選裡若有這個標記的條件，一起清掉，免得條目全被篩光、面板卻看不到是哪個條件
-      const filter = { ...get().filter };
-      delete filter[mid];
+      const filter = dropKeys(get().filter, (k) => k === mid);
       set({ project: { ...project, files, customMarks: project.customMarks.filter((c) => c.id !== id) }, askDeleteMark: null, filter });
       // 復原紀錄裡可能還有這個標記：清掉，免得 Ctrl+Z 把已刪除的標記復原出來
       get().clearUndo();
@@ -1772,7 +1842,7 @@ export const useStore = create<Store>((set, get) => {
       const fid = f.fid && !project.files.some((x) => x.fid === f.fid) ? f.fid : newFileId();
       set({
         project: { ...project, projects: withProject(project.projects, f.project), files: [...project.files, { ...f, fid, name, ...(lengthStd ? { lengthStd } : {}) }] },
-        file: idx, sheetBy: { ...get().sheetBy, [idx]: 0 }, pasteOpen: false, importOpen: false, filter: {},
+        file: idx, sheetBy: { ...get().sheetBy, [idx]: 0 }, pasteOpen: false, importOpen: false, ...NO_FILTER,
         ...noPopups, ...noView,
       });
     },
@@ -1869,7 +1939,7 @@ export const useStore = create<Store>((set, get) => {
       const file = s.file === i ? Math.max(0, Math.min(i, p.files.length - 2)) : map(s.file);
       set({
         project: { ...p, files: p.files.filter((_, j) => j !== i) },
-        file, sheetBy, selBy, cellSel: s.file === i ? null : s.cellSel, ...(s.file === i ? { filter: {} } : {}), ...noPopups, ...noView,
+        file, sheetBy, selBy, cellSel: s.file === i ? null : s.cellSel, ...(s.file === i ? NO_FILTER : {}), ...noPopups, ...noView,
       });
     },
 
@@ -2149,21 +2219,22 @@ export function visibleRows(s: State): number[] {
   const tagsOf = (e: Entry, i: number) => [...(cfs.length ? matchedKeys(e, cfs) : []), ...(hasResolved(e) ? ['resolved'] : []), ...(inGroup.has(e.uid) ? ['group'] : []), ...(L?.chainOf.has(i) ? ['chain'] : [])];
   // 收起組、條目串：收起來的不算（收起的串算一列，就是代表它的那一條）
   if (setsOn(s, fileDoc)) {
-    const keys0 = Object.keys(s.filter);
     const fileStd0 = currentFileStd(s);
-    const pass = keys0.length ? (i: number) => {
+    const useIssues = usedKeys(s.filter).has('issues');
+    const pass = filterOn(s.filter) ? (i: number) => {
       const e = sheet.entries[i];
-      const issues = s.filter.issues !== undefined && visibleIssues(e, s.reported, s.checkSettings, fileStd0).length > 0;
+      const issues = useIssues && visibleIssues(e, s.reported, s.checkSettings, fileStd0).length > 0;
       return passesFilter(s.filter, effectiveMark(e), issues, hasNote(e), hasTalk(e), tagsOf(e, i));
     } : null;
     return displayOf(s, pass).rows;
   }
   const out: number[] = [];
-  const keys = Object.keys(s.filter);
+  const on = filterOn(s.filter);
+  const useIssues2 = usedKeys(s.filter).has('issues');
   const fileStd = currentFileStd(s);
   sheet.entries.forEach((e, i) => {
-    if (!keys.length) { out.push(i); return; }
-    const issues = s.filter.issues !== undefined && visibleIssues(e, s.reported, s.checkSettings, fileStd).length > 0;
+    if (!on) { out.push(i); return; }
+    const issues = useIssues2 && visibleIssues(e, s.reported, s.checkSettings, fileStd).length > 0;
     if (passesFilter(s.filter, effectiveMark(e), issues, hasNote(e), hasTalk(e), tagsOf(e, i))) out.push(i);
   });
   return out;

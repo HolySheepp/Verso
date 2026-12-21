@@ -156,6 +156,29 @@ export const ZH = {
   'list.cfCancel': '取消', // 自訂篩選條件：取消按鈕
   'list.cfEdit': '編輯', // 自訂篩選條件：編輯按鈕
   'list.cfRemove': '移除', // 自訂篩選條件：移除按鈕
+  'filter.tabs': '篩選器', // 條目篩選面板：篩選器頁籤列（無障礙標籤）
+  'filter.default': '默認', // 篩選器頁籤：每個檔案都有的那個
+  'filter.newName': '新篩選器{n}', // 新增的篩選器沒命名時的名字
+  'filter.add': '新增篩選器', // 篩選器頁籤旁的加號
+  'filter.rename': '篩選器名稱', // 篩選器改名的輸入框（無障礙標籤；雙擊頁籤改名）
+  'filter.share': '分享', // 本地／公開切換（無障礙標籤）
+  'filter.local': '本地', // 篩選器只存在自己的電腦
+  'filter.public': '公開', // 篩選器存在團隊資料表、跟同事共享
+  'filter.save': '儲存', // 篩選器的儲存按鈕
+  'filter.saved': '已儲存', // 篩選器沒有未儲存的修改時
+  'filter.delete': '刪除篩選器', // 垃圾桶按鈕
+  'filter.deleteAgain': '再次點擊刪除', // 同上，按第一次之後
+  'filter.list': '條件', // 篩選面板左邊的條件清單
+  'filter.clear': '清除全部條件', // 條件清單右上角的叉叉
+  'filter.clearAgain': '再次點擊清除', // 同上，按第一次之後
+  'filter.and': '且 AND', // 條件之間的關係（點一下切換）
+  'filter.or': '或 OR', // 同上
+  'filter.is': '是', // 條件前面的小框框打勾（滑鼠提示）
+  'filter.not': '非', // 條件前面的小框框打叉（滑鼠提示）
+  'filter.removeCond': '移除條件', // 條件清單每一列的叉叉
+  'filter.group': '組成條件組', // 選到相鄰的條件時，左邊細線上的加號
+  'filter.ungroup': '右鍵拆組', // 條件組左邊的細線（滑鼠提示）
+  'filter.addCond': '加入條件', // 篩選面板右邊每個條件（加進清單）
   'list.op.blank': '空白', // 自訂篩選條件的條件
   'list.op.contains': '包含', // 自訂篩選條件的條件
   'list.op.word': '單詞包含', // 自訂篩選條件的條件（完整的單詞）
@@ -200,10 +223,6 @@ export const ZH = {
   'cm.thread': '討論串', // 雲端模式的備註留言面板
   'cm.clickAgain': '再次點擊刪除', // 雲端模式的備註留言面板
   'cm.srcNote': '原備註', // 雲端模式的備註留言面板
-  'list.filterInclude': '包含', // 條目欄篩選面板，條件的狀態（滑鼠提示、讀螢幕軟體）
-  'list.filterExclude': '排除', // 同上
-  'list.filterNone': '不篩選', // 同上
-  'list.filterMixed': '部分篩選', // 篩選面板「全部」在各條件狀態不同時
   'cloud.offlineTitle': '沒有連接到網路', // 雲端模式開著、啟動時沒有網路的提示標題
   'cloud.offlineBody': '無法連接到網路，可先關閉雲端模式，網路連接恢復後會自動重試', // 同上的說明
   'cloud.offlineOff': '關閉雲端模式', // 同上的按鈕
@@ -500,7 +519,6 @@ export const ZH = {
   'list.001': '發話者', // 條目欄
   'list.002': '原文', // 條目欄
   'list.003': '譯文', // 條目欄
-  'list.004': '全部', // 條目欄
   'list.008': '有問題', // 條目欄
   'list.010': '標記：{v1}，點擊變更', // 條目欄
   'list.011': '特殊長度標準', // 條目欄

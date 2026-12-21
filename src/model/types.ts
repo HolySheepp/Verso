@@ -101,6 +101,10 @@ export interface FileDoc {
   sheets: Sheet[];
   /** 雲端模式：技能檔案（拿掉標籤數字、自動組成條目串；跟同事共享） */
   skill?: boolean;
+  /** 雲端模式：這個檔案的自訂篩選條件（跟同事共享；本機檔案的存在設定裡） */
+  filters?: import('./customFilter').CustomFilter[];
+  /** 雲端模式：公開的篩選器（跟同事共享） */
+  filterSets?: import('./filterExpr').FilterSet[];
 }
 
 export type SymbolId =

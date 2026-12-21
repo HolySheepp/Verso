@@ -28,13 +28,17 @@ export interface CloudSheet {
   skill?: boolean;
   /** 收起組、條目串切割過的地方（分頁 ID → …；條目用「ID 第幾個」記，大家共用） */
   sets?: Record<string, CloudSets>;
+  /** 整個檔案的自訂篩選條件（大家共用；舊版記在 sets 的各分頁裡） */
+  filters?: import('../../model/customFilter').CustomFilter[];
+  /** 公開的篩選器（大家共用） */
+  filterSets?: import('../../model/filterExpr').FilterSet[];
 }
 /** 一個分頁的收起組（keys 是組裡條目的「ID 第幾個」）和條目串切割過的地方 */
 export interface CloudSets {
   /** 收起組都是相鄰的條目：只記第一條和最後一條（from、to）；舊版記全部條目（keys） */
   groups?: { id: string; name: string; keys?: string[]; from?: string; to?: string; auto?: boolean }[];
   cuts?: string[];
-  /** 這個分頁的自訂篩選條件 */
+  /** 舊版：這個分頁的自訂篩選條件（讀進來時合成整個檔案一份） */
   filters?: import('../../model/customFilter').CustomFilter[];
 }
 /** 加入過的團隊（一個團隊一份 Verso 資料表）：nick 是自己取的暱稱（只有自己看得到），name 是上次讀到的團隊名稱 */

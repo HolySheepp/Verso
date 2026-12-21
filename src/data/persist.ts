@@ -58,8 +58,10 @@ export interface AppConfig {
   aiEnabled?: boolean;
   /** 各專案上次新增詞條時加到哪個專案的哪本字典（下次新增時預先選好） */
   lastDict?: Record<string, { proj: string; dict: string }>;
-  /** 本機檔案各頁簽的自訂篩選條件（檔案 ID|頁簽名稱 → 條件） */
+  /** 本機檔案的自訂篩選條件（檔案 ID → 條件；舊版是「檔案 ID|頁簽名稱」，讀進來時合併） */
   localFilters?: Record<string, import('../model/customFilter').CustomFilter[]>;
+  /** 記在自己電腦上的篩選器（檔案 ID → 篩選器） */
+  localFilterSets?: Record<string, import('../model/filterExpr').FilterSet[]>;
   /** 收起組、條目串展開了哪些（存在自己的電腦；沒記的是收起） */
   setOpen?: Record<string, 1>;
   aiSkillTranslate?: string;
