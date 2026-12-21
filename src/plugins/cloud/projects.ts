@@ -7,7 +7,7 @@ import { SHARED, type ProjectData } from '../../model/types';
 import { stdToText, textToStd, type LengthStd, type StdValue } from '../../model/length';
 import { showToast, useStore, withProject } from '../../state/store';
 import { addTab, appendRows, deleteRows, errText, readTabs, sidOf, tabGrids, writeRows } from './api';
-import { setConfig, useCloud } from './config';
+import { dataSid, setConfig, useCloud } from './config';
 
 export interface CloudProject { name: string; dictUrl: string; std?: StdValue }
 
@@ -23,7 +23,6 @@ let tabs: { gid: number; title: string }[] = [];
 /** 上次從資料表讀到的常用標準（自己寫上去的不用再寫一次） */
 let presetsSig = '';
 
-const dataSid = () => sidOf(useCloud.getState().cfg.dataUrl ?? '') ?? '';
 const stamp = () => [useCloud.getState().email ?? '', new Date().toISOString()];
 
 /** 讀「Verso專案」「Verso設定」：專案清單、各專案的字典檔和預設長度標準、常用標準 */

@@ -53,6 +53,8 @@ export interface CloudConfig {
   lastPos?: { sid: string; gid: number; tab: number; index: number; id: string };
   /** 雲端模式時，這台電腦原本的常用標準（關掉雲端模式時換回來） */
   localPresets?: { name: string; std: LengthStd }[];
+  /** 軟體裡的雲端檔案、清單是從哪份資料表來的（資料表換了就全部清掉，照新的資料表重來） */
+  activeData?: string;
 }
 
 const EMPTY: CloudConfig = { on: false, clientId: '', clientSecret: '', sheets: [] };
@@ -80,7 +82,12 @@ export const useCloud = create<{
   srcUpd: { sid: string; sheet: number } | null;
   /** 需要使用者確認的動作（例如移除） */
   confirm: { title: string; body: string; ok: string; run(): Promise<void> } | null;
-}>(() => ({ builtin: false, projects: [], projectsOpen: false, askDelete: null, srcUpd: null, confirm: null, cfg: EMPTY, loaded: false, email: null, setup: null, manage: false, conflicts: [], syncing: false, lastSync: null, syncError: '', unsynced: false, shared: [] }));
+  /** 目前用的資料表 ID（見 dataSid） */
+  active: string;
+}>(() => ({ active: '', builtin: false, projects: [], projectsOpen: false, askDelete: null, srcUpd: null, confirm: null, cfg: EMPTY, loaded: false, email: null, setup: null, manage: false, conflicts: [], syncing: false, lastSync: null, syncError: '', unsynced: false, shared: [] }));
+
+/** 目前用的資料表（打開雲端模式時定下來；設定裡改了網址，要重新進入雲端模式才換） */
+export const dataSid = () => useCloud.getState().active;
 
 /** 用得到的試算表：資料表裡共用的設定為準，加上這台電腦自己設定的，扣掉不再使用的 */
 export function allSheets(): CloudSheet[] {

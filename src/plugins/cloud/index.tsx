@@ -634,6 +634,19 @@ async function start(step: (p: number, text: string) => void) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { if (useStore.getState().cloudMode && isDirty()) void saveNow(false); }, 2000);
   });
+  // 設定裡換了資料表網址：寫回舊的那份之後，照新的資料表重新進入雲端模式（不用自己關掉再打開）
+  let dataTimer: ReturnType<typeof setTimeout> | undefined;
+  useCloud.subscribe((c, prev) => {
+    if (c.cfg.dataUrl === prev.cfg.dataUrl) return;
+    clearTimeout(dataTimer);
+    dataTimer = setTimeout(() => {
+      const url = useCloud.getState().cfg.dataUrl ?? '';
+      const sid = sidOf(url) ?? '';
+      // 打字到一半（還不是有效的網址）不算；整個清空才算換成沒有資料表
+      if (!useStore.getState().cloudMode || sid === useCloud.getState().active || (!sid && url.trim())) return;
+      void (async () => { await setCloud(false); await setCloud(true); })();
+    }, 800);
+  });
   // 雲端模式被別的地方關掉時，照正常流程收尾（寫回、拿掉雲端字典等）
   useStore.subscribe((s, prev) => { if (prev.cloudMode && !s.cloudMode && useCloud.getState().cfg.on) void setCloud(false); });
 }

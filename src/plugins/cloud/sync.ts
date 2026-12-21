@@ -32,7 +32,7 @@ import { commentsToText, composeNote, mergeComments, parseNote, textToComments }
 import { fileDone, fileProgress } from '../../model/progress';
 import { addTab, appendRows, errText, meta, readCols, readRich, readTabs, sidOf, writeRich, writeRows, type Rich } from './api';
 import { blueStart, markToText, noteCell, richSig, stripMarkup, textToMark, tgtCell } from './format';
-import { allSheets, configSaved, setConfig, toFieldMap, useCloud, type CloudSets, type CloudSheet, type CloudTab, type Conflict, type FieldRange, type Fields } from './config';
+import { allSheets, dataSid, configSaved, setConfig, toFieldMap, useCloud, type CloudSets, type CloudSheet, type CloudTab, type Conflict, type FieldRange, type Fields } from './config';
 
 export const fidOf = (sid: string) => 'g:' + sid;
 
@@ -167,7 +167,6 @@ function saveCacheSoon(doc: FileDoc) {
 }
 
 // ---- Verso 資料表 ----
-const dataSid = () => sidOf(useCloud.getState().cfg.dataUrl ?? '') ?? '';
 const is400 = (e: unknown) => /^400\b/.test(String((e as Error)?.message ?? e));
 
 /** 「Verso檔案」分頁：試算表ID、名稱、專案、欄位設定、更新者、更新時間、長度標準、移除、進度（新欄位一律加在右邊，舊資料不動） */
@@ -908,6 +907,17 @@ export function ensureStubs() {
   if (add.length) { const cur = useStore.getState().project!; useStore.setState({ project: { ...cur, files: [...cur.files, ...add] } }); }
 }
 
+/** 換資料表：軟體裡的雲端檔案和各種暫存全部清掉（Google 上的都不動） */
+function resetCloudFiles() {
+  // 先清掉清單和暫存，再拿掉檔案（不然會被當成「不小心不見的檔案」補回來）
+  loaded.clear(); base.clear(); inflight.clear(); lastSeen.clear(); lastRead.clear();
+  localRemoved.clear(); fileData.clear(); filesRows.clear(); setsDirty.clear(); pendingNew.clear();
+  setConfig({ sheets: [], hidden: [], last: undefined, lastPos: undefined });
+  useCloud.setState({ shared: [], projects: [], conflicts: [], unsynced: false });
+  const p = useStore.getState().project;
+  if (p) asInternal(() => useStore.setState({ project: { ...p, files: p.files.filter((f) => !f.cloud) } }));
+}
+
 /** 不再使用這份試算表（只是這台電腦不列出來，Google 和資料表裡的都不動） */
 export async function removeSheet(sid: string) {
   await flush(sid, true);
@@ -945,6 +955,12 @@ export function selectSheet(sid: string) {
 /** 打開雲端模式：列出全部試算表（空殼），換到上次打開的那份，只讀那一份；step 回報進度（啟動畫面用） */
 export async function enterCloud(step: (p: number, text: string) => void = () => {}) {
   step(0.1, tx('cloud.boot1'));
+  // 資料表換了：上一份資料表的檔案、清單、上次位置都清掉，全部照新的資料表
+  const want = sidOf(useCloud.getState().cfg.dataUrl ?? '') ?? '';
+  const had = useCloud.getState().cfg.activeData;
+  if (had !== undefined && had !== want) resetCloudFiles();
+  if (had !== want) setConfig({ activeData: want });
+  useCloud.setState({ active: want });
   try {
     await readShared();
     // 這台電腦之前自己設定、資料表裡還沒有的：補寫進去，別人也看得到

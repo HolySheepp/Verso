@@ -18,7 +18,7 @@ async function boot(rows: string[][] | null, removed?: any) {
   const n = books.get(SID)!.tabs[0].rows.length - 1;
   const conf = { sid: SID, title: 'Book ' + SID, project: 'P', tabs: [{ gid: 1, title: 'T1', fields: F(n) }], ...(removed ? { removed } : {}) };
   useStore.setState({ cloudMode: true, file: 0, sheetBy: {}, selBy: {}, project: { files: [], customMarks: [], glossary: [], dicts: [], projects: ['P'], refs: [] } as any });
-  useCloud.setState({ cfg: { on: true, clientId: '', clientSecret: '', sheets: [conf as any], dataUrl: DID }, email: 'me@x', shared: [], conflicts: [] });
+  useCloud.setState({ cfg: { on: true, clientId: '', clientSecret: '', sheets: [conf as any], dataUrl: DID, activeData: DID }, active: DID, email: 'me@x', shared: [], conflicts: [] });
   sync.watchStore();
   sync.ensureStubs();
   expect(await sync.loadSheet(SID)).toBe(true);
