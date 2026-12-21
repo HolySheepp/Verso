@@ -21,6 +21,7 @@ import { tidyOnLeave } from '../model/aiNote';
 import { matchedKeys, type CustomFilter } from '../model/customFilter';
 import { EMPTY_FILTER, dropKeys, filterOn, passes, usedKeys, type Filter, type FilterSet } from '../model/filterExpr';
 export type { Filter } from '../model/filterExpr';
+import { advHit, DEFAULT_ADV, type AdvOpts } from '../model/advSearch';
 import { entryFits } from '../model/cellLimit';
 import { wordEdits } from '../model/wordDiff';
 
@@ -217,6 +218,12 @@ interface State {
   searchQuery: string;
   /** 搜尋分頁的範圍（每次開 Verso 都從當前頁簽開始，不記住） */
   searchScope: 'sheet' | 'file' | 'project' | 'all';
+  /** 搜尋分頁用進階搜尋（綜合分頁一直是基礎搜尋） */
+  searchAdv: boolean;
+  /** 進階搜尋的欄位和比對方式 */
+  advOpts: AdvOpts;
+  /** 進階搜尋的條件設定收起來了 */
+  advCollapsed: boolean;
   suggClosed: boolean;
   noteClosed: boolean;
   /** 右側欄下方「建議翻譯＋備註」整區的高度（拖上方的分隔線調整） */
@@ -650,6 +657,19 @@ export const DEFAULT_COL_WIDTHS = [9, 12, 39.5, 39.5];
 export const shownSrc = (e: Entry) => e.upd?.src ?? e.src;
 
 /** 搜尋：原文、譯文、ID；打「#」開頭（例如 #1130）只找 ID */
+/** 現在用進階搜尋嗎（搜尋分頁開著、切到進階） */
+export const advOn = (s: Pick<State, 'searchAdv' | 'side' | 'hideSide'>) => s.searchAdv && s.side === 'search' && !s.hideSide;
+/** 進階搜尋時，有篩選就只搜目前檔案裡通過篩選的條目 */
+export const searchScopeOf = (s: Pick<State, 'searchAdv' | 'side' | 'hideSide' | 'filter' | 'searchScope'>) => (advOn(s) && filterOn(s.filter) ? 'filter' as const : s.searchScope);
+/** 目前的搜尋字（進階搜尋不去頭尾空白；只有空白就是沒有在搜） */
+export const searchText = (s: Pick<State, 'searchAdv' | 'side' | 'hideSide' | 'searchQuery'>) => (advOn(s) ? (s.searchQuery.trim() ? s.searchQuery : '') : s.searchQuery.trim());
+/** 一條符不符合目前的搜尋（基礎或進階） */
+export function searchTester(s: Pick<State, 'searchAdv' | 'side' | 'hideSide' | 'searchQuery' | 'advOpts'>): ((e: Entry) => boolean) | null {
+  const q = searchText(s);
+  if (!q) return null;
+  if (advOn(s)) { const o = s.advOpts; return (e) => advHit(e, q, o); }
+  return (e) => searchHit(e, q);
+}
 export const searchHit = (e: Entry, q: string) => {
   if (!q) return false;
   const lq = q.toLowerCase();
@@ -1115,6 +1135,9 @@ export const useStore = create<Store>((set, get) => {
     dictQuery: '',
     searchQuery: '',
     searchScope: 'file',
+    searchAdv: false,
+    advOpts: DEFAULT_ADV,
+    advCollapsed: false,
     suggClosed: false,
     noteClosed: false,
     notesH: 300,
@@ -2210,33 +2233,29 @@ function pendingTarget(s: State, from: number, delta: number): number | undefine
 }
 
 /** 目前篩選下，條目列表裡看得到的條目 */
-export function visibleRows(s: State): number[] {
-  const { sheet, fileDoc } = currentOf(s);
+/** 某個頁簽的條目通不通過目前的篩選（沒有篩選時是 null） */
+export function filterPassOf(s: State, fileDoc: FileDoc, sheet: Sheet): ((i: number) => boolean) | null {
+  if (!filterOn(s.filter)) return null;
   const cfs = currentFilters(s);
-  // 收起組、條目串的篩選：在組裡、串裡的條目
   const L = setsOn(s, fileDoc) ? sheetLayout(fileDoc, sheet, true) : null;
   const inGroup = new Set(L?.groups.flatMap((g) => g.uids) ?? []);
-  const tagsOf = (e: Entry, i: number) => [...(cfs.length ? matchedKeys(e, cfs) : []), ...(hasResolved(e) ? ['resolved'] : []), ...(inGroup.has(e.uid) ? ['group'] : []), ...(L?.chainOf.has(i) ? ['chain'] : [])];
+  const useIssues = usedKeys(s.filter).has('issues');
+  const fileStd = fileStdFor(s.project, fileDoc);
+  return (i) => {
+    const e = sheet.entries[i];
+    const tags = [...(cfs.length ? matchedKeys(e, cfs) : []), ...(hasResolved(e) ? ['resolved'] : []), ...(inGroup.has(e.uid) ? ['group'] : []), ...(L?.chainOf.has(i) ? ['chain'] : [])];
+    const issues = useIssues && visibleIssues(e, s.reported, s.checkSettings, fileStd).length > 0;
+    return passesFilter(s.filter, effectiveMark(e), issues, hasNote(e), hasTalk(e), tags);
+  };
+}
+
+export function visibleRows(s: State): number[] {
+  const { sheet, fileDoc } = currentOf(s);
+  const pass = filterPassOf(s, fileDoc, sheet);
   // 收起組、條目串：收起來的不算（收起的串算一列，就是代表它的那一條）
-  if (setsOn(s, fileDoc)) {
-    const fileStd0 = currentFileStd(s);
-    const useIssues = usedKeys(s.filter).has('issues');
-    const pass = filterOn(s.filter) ? (i: number) => {
-      const e = sheet.entries[i];
-      const issues = useIssues && visibleIssues(e, s.reported, s.checkSettings, fileStd0).length > 0;
-      return passesFilter(s.filter, effectiveMark(e), issues, hasNote(e), hasTalk(e), tagsOf(e, i));
-    } : null;
-    return displayOf(s, pass).rows;
-  }
+  if (setsOn(s, fileDoc)) return displayOf(s, pass).rows;
   const out: number[] = [];
-  const on = filterOn(s.filter);
-  const useIssues2 = usedKeys(s.filter).has('issues');
-  const fileStd = currentFileStd(s);
-  sheet.entries.forEach((e, i) => {
-    if (!on) { out.push(i); return; }
-    const issues = useIssues2 && visibleIssues(e, s.reported, s.checkSettings, fileStd).length > 0;
-    if (passesFilter(s.filter, effectiveMark(e), issues, hasNote(e), hasTalk(e), tagsOf(e, i))) out.push(i);
-  });
+  sheet.entries.forEach((_, i) => { if (!pass || pass(i)) out.push(i); });
   return out;
 }
 

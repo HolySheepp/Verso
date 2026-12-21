@@ -275,6 +275,23 @@ export const ZH = {
   'side.scope.file': '當前檔案', // 搜尋分頁：範圍
   'side.scope.project': '當前專案', // 搜尋分頁：範圍
   'side.scope.all': '所有專案', // 搜尋分頁：範圍
+  'search.mode': '搜尋方式', // 搜尋分頁上方的基礎／進階切換（無障礙標籤）
+  'search.basic': '基礎', // 搜尋分頁：基礎搜尋
+  'search.adv': '進階', // 搜尋分頁：進階搜尋
+  'search.opts': '搜尋條件', // 進階搜尋：可以收起的條件設定
+  'search.fields': '欄位', // 進階搜尋：要搜哪些欄
+  'search.allFields': '全部', // 進階搜尋：全部欄位
+  'search.case': '區分大小寫', // 進階搜尋：勾選
+  'search.how': '比對方式', // 包含／包含單詞（無障礙標籤）
+  'search.contains': '包含', // 進階搜尋：比對方式
+  'search.word': '包含單詞', // 進階搜尋：比對方式（前後不能接著英數字）
+  'search.exact': '完全符合', // 進階搜尋：整欄的內容等於輸入的字
+  'search.pos': '位置', // 不限／開頭／文中／結尾（無障礙標籤）
+  'search.pos.any': '不限', // 進階搜尋：出現在任何位置
+  'search.pos.start': '開頭', // 進階搜尋：出現在開頭
+  'search.pos.mid': '文中', // 進階搜尋：出現在中間（不在開頭也不在結尾）
+  'search.pos.end': '結尾', // 進階搜尋：出現在結尾
+  'side.scope.filter': '篩選器', // 搜尋範圍：進階搜尋有篩選時，只搜目前檔案裡通過篩選的條目
   'cloud.projects': '管理專案', // 檔案選單（雲端模式）；對話框標題
   'cloud.needData': '請先在設定 > 雲端填 Verso 資料表，專案才會存起來', // 雲端模式：管理專案
   'cloud.renameProject': '改名', // 雲端模式：管理專案

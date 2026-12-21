@@ -20,7 +20,7 @@ export const newFilterId = () => 'f' + Date.now().toString(36) + Math.random().t
 export const filterKey = (id: string) => 'u:' + id;
 
 /** 這一欄的文字 */
-function colText(e: Entry, col: string): string {
+export function colText(e: Entry, col: string): string {
   if (col === 'id') return e.id;
   if (col === 'speaker') return e.speaker;
   if (col === 'src') return e.upd?.src ?? e.src;

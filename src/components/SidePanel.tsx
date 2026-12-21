@@ -5,12 +5,16 @@ import { tx } from '../i18n';
 import { MAX_CELL_CHARS } from '../model/names';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { advOn, filterPassOf, searchScopeOf, searchText, type Filter } from '../state/store';
+import { advHit, type AdvOpts } from '../model/advSearch';
+import { AdvOptions, SearchModeSwitch } from './AdvSearch';
+import { FunnelIcon } from './FilterPanel';
 import { currentOf, hitSrc, skillHits, shownSrc, currentProjectOf, dictEnabledIn, overrideKey, searchHit, useStore, useStorePick, type SideTab, currentFileStd, isShown, dictDefaultOn, ensureUserName } from '../state/store';
 import { CommentsPanel } from './comments/CommentsPanel';
 import { CompactCtx, compactCard, shrink } from './compact';
 import { useContext } from 'react';
 import { Splitter } from './Splitter';
-import { SHARED, dictKey, type DictInfo, type FileDoc, type GlossaryTerm } from '../model/types';
+import { SHARED, dictKey, type DictInfo, type Entry, type FileDoc, type GlossaryTerm } from '../model/types';
 import { fz } from '../model/fonts';
 import { enabledIssues } from '../model/checks';
 import { effectiveStd } from '../model/length';
@@ -227,19 +231,24 @@ interface SearchHit { f: number; sh: number; i: number; where: string; src: stri
 const SCOPES = ['sheet', 'file', 'project', 'all'] as const;
 type Scope = (typeof SCOPES)[number];
 
-/** 在範圍內找出所有符合的條目，照最相符排序（同一級照原本順序） */
-function searchAll(files: FileDoc[], q: string, scope: Scope, at: { file: number; sheet: number; cloudMode: boolean }): SearchHit[] {
+/** 在範圍內找出所有符合的條目，照最相符排序（同一級照原本順序）。
+ * 進階搜尋時照欄位、比對方式找；範圍是「篩選器」時只搜目前檔案裡通過篩選的條目 */
+function searchAll(files: FileDoc[], q: string, scope: Scope | 'filter', at: { file: number; sheet: number; cloudMode: boolean }, adv: AdvOpts | null): SearchHit[] {
   const hits: SearchHit[] = [];
   const cur = files[at.file];
+  const test = adv ? (e: Entry) => advHit(e, q, adv) : (e: Entry) => searchHit(e, q);
+  const st = useStore.getState();
   files.forEach((file, f) => {
     // 這個模式看不到的檔案（雲端／本地）不搜
     if (!isShown({ cloudMode: at.cloudMode }, file)) return;
-    if ((scope === 'sheet' || scope === 'file') && f !== at.file) return;
+    if ((scope === 'sheet' || scope === 'file' || scope === 'filter') && f !== at.file) return;
     if (scope === 'project' && file.project !== cur?.project) return;
     file.sheets.forEach((sheet, sh) => {
       if (scope === 'sheet' && sh !== at.sheet) return;
+      const pass = scope === 'filter' ? filterPassOf(st, file, sheet) : null;
       sheet.entries.forEach((e, i) => {
-        if (!searchHit(e, q)) return;
+        if (pass && !pass(i)) return;
+        if (!test(e)) return;
         const src = shownSrc(e);
         hits.push({ f, sh, i, where: `${file.project} · ${file.name} · ${sheet.name} · #${e.id || i + 1}`, src, tgt: e.tgt || tx('side.026'), rank: q.startsWith('#') ? bestRank([e.id], q.slice(1)) : bestRank([src, e.tgt, e.id], q) });
       });
@@ -254,13 +263,13 @@ const SEARCH_BATCH = 20;
 const byPos = (a: { f: number; sh: number; i: number }, b: { f: number; sh: number; i: number }) => a.f - b.f || a.sh - b.sh || a.i - b.i;
 
 /** 綜合和搜尋分頁可能同時要同一份結果：同樣的條件只算一次 */
-let lastSearch: { files: FileDoc[]; q: string; scope: Scope; file: number; sheet: number; cloudMode: boolean; out: SearchHit[] } | null = null;
-function cachedSearch(files: FileDoc[], q: string, scope: Scope, at: { file: number; sheet: number; cloudMode: boolean }): SearchHit[] {
+let lastSearch: { files: FileDoc[]; q: string; scope: Scope | 'filter'; file: number; sheet: number; cloudMode: boolean; adv: AdvOpts | null; filter: Filter | null; out: SearchHit[] } | null = null;
+function cachedSearch(files: FileDoc[], q: string, scope: Scope | 'filter', at: { file: number; sheet: number; cloudMode: boolean }, adv: AdvOpts | null, filter: Filter | null): SearchHit[] {
   if (!q) return [];
   const L = lastSearch;
-  if (L && L.files === files && L.q === q && L.scope === scope && L.file === at.file && L.sheet === at.sheet && L.cloudMode === at.cloudMode) return L.out;
-  const out = searchAll(files, q, scope, at);
-  lastSearch = { files, q, scope, ...at, out };
+  if (L && L.files === files && L.q === q && L.scope === scope && L.file === at.file && L.sheet === at.sheet && L.cloudMode === at.cloudMode && L.adv === adv && L.filter === filter) return L.out;
+  const out = searchAll(files, q, scope, at, adv);
+  lastSearch = { files, q, scope, ...at, adv, filter, out };
   return out;
 }
 
@@ -268,15 +277,18 @@ function cachedSearch(files: FileDoc[], q: string, scope: Scope, at: { file: num
 function useSearch() {
   const files = useStore((s) => s.project!.files);
   const q = useStore((s) => s.searchQuery);
-  const scope = useStore((s) => s.searchScope);
+  const qq = useStore((s) => searchText(s));
+  const scope = useStore((s) => searchScopeOf(s));
+  const adv = useStore((s) => (advOn(s) ? s.advOpts : null));
+  const filter = useStore((s) => (searchScopeOf(s) === 'filter' ? s.filter : null));
   const at = useStore(useShallow((s) => ({ file: s.file, sheet: currentOf(s).sheetIdx, cloudMode: s.cloudMode })));
-  const [dq, setDq] = useState(q.trim());
+  const [dq, setDq] = useState(qq);
   useEffect(() => {
-    const t = setTimeout(() => setDq(q.trim()), 300);
+    const t = setTimeout(() => setDq(qq), 300);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [qq]);
   const deferredFiles = useDeferredValue(files);
-  const results = useMemo(() => cachedSearch(deferredFiles, dq, scope, at), [dq, deferredFiles, scope, at]);
+  const results = useMemo(() => cachedSearch(deferredFiles, dq, scope, at, adv, filter), [dq, deferredFiles, scope, at, adv, filter]);
   return { files, q, dq, scope, results };
 }
 
@@ -286,11 +298,12 @@ function useSearch() {
  */
 function jumpSearch(dir: 1 | -1) {
   const s = useStore.getState();
-  const q = s.searchQuery.trim();
+  const q = searchText(s);
   if (!q || !s.project) return;
   const c = currentOf(s);
   const at = { file: s.file, sheet: c.sheetIdx, cloudMode: s.cloudMode };
-  const hits = [...cachedSearch(s.project.files, q, s.searchScope, at)].sort(byPos);
+  const scope = searchScopeOf(s);
+  const hits = [...cachedSearch(s.project.files, q, scope, at, advOn(s) ? s.advOpts : null, scope === 'filter' ? s.filter : null)].sort(byPos);
   if (!hits.length) return;
   const here = { f: s.file, sh: c.sheetIdx, i: c.sel };
   const h = dir > 0
@@ -364,6 +377,16 @@ function ScopeIcon({ scope }: { scope: Scope }) {
 /** 搜尋範圍按鈕：點一下換下一個範圍（綜合、搜尋分頁共用同一個範圍） */
 function ScopeButton({ size }: { size: number }) {
   const scope = useStore((s) => s.searchScope);
+  // 進階搜尋有篩選時：範圍固定是篩選器
+  const locked = useStore((s) => searchScopeOf(s) === 'filter');
+  if (locked) {
+    return (
+      <span role="img" aria-label={tx('side.scope', { scope: tx('side.scope.filter') })} title={tx('side.scope.filter')}
+        style={{ width: size, height: size, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 8, color: 'var(--accent2)', opacity: 0.85 }}>
+        <FunnelIcon on={false} />
+      </span>
+    );
+  }
   const scopeName = tx(('side.scope.' + scope) as 'side.scope.sheet');
   return (
     <button type="button" className="ib" aria-label={tx('side.scope', { scope: scopeName })} title={scopeName}
@@ -424,7 +447,7 @@ function SearchResults({ results, files, dq, q, compact }: { results: SearchHit[
         );
       })}
       {results.length > shown && <div ref={sentinel} style={{ height: 1 }} />}
-      {dq && dq === q.trim() && results.length === 0 && <div className="empty" style={{ padding: compact ? '20px 12px' : '24px 8px', textAlign: 'center', color: 'var(--mute)' }}>{tx('side.020', { q: dq })}</div>}
+      {dq && (dq === q.trim() || dq === q) && results.length === 0 && <div className="empty" style={{ padding: compact ? '20px 12px' : '24px 8px', textAlign: 'center', color: 'var(--mute)' }}>{tx('side.020', { q: dq })}</div>}
     </>
   );
 }
@@ -437,15 +460,18 @@ const stickyBlock: React.CSSProperties = { position: 'sticky', top: -2, zIndex: 
 function SearchTab() {
   const { files, q, dq, results } = useSearch();
   const set = useStore((s) => s.set);
+  const adv = useStore((s) => s.searchAdv);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={stickyTab}>
+        <div style={{ display: 'flex' }}><SearchModeSwitch /></div>
         <label htmlFor="verso-search" className="sr-only">{tx('side.027')}</label>
         <div style={{ display: 'flex', gap: 6 }}>
           <MultiField id="verso-search" className="field" value={q} onChange={(ev) => set({ searchQuery: ev.target.value })} onKeyDown={searchKey}
             placeholder={tx('side.027')} style={{ flexGrow: 1, minWidth: 0 }} />
           <ScopeButton size={36} />
         </div>
+        {adv && <AdvOptions />}
         {dq && <div style={{ display: 'flex' }}><SearchNav results={results} dq={dq} /></div>}
       </div>
       <SearchResults results={results} files={files} dq={dq} q={q} />

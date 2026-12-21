@@ -4,7 +4,7 @@ import { plugins } from '../plugins/registry';
 import { rowHook } from '../plugins/hooks';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { currentFilters, hasResolved, shownCount, currentOf, hasNote, hasTalk, hasPendingUpdate, passesFilter, searchHit, useStorePick, visibleIssues, currentFileStd } from '../state/store';
+import { currentFilters, hasResolved, shownCount, currentOf, hasNote, hasTalk, hasPendingUpdate, passesFilter, searchTester, useStorePick, visibleIssues, currentFileStd } from '../state/store';
 import { FilterPanel } from './FilterPanel';
 import { effectiveMark, markName, markVisual } from '../model/marks';
 import { columnToClipboard, parseHtmlTable, parseTsv, writeColumn } from '../model/clipboard';
@@ -258,7 +258,7 @@ const EntryRow = memo(function EntryRow({ e, i, aiLock, k, m, issues, on, hit, s
 
 export function EntryList() {
   // 只訂閱這個區塊用到的資料（包含 currentOf 等輔助函式間接用到的）
-  const s = useStorePick('project', 'file', 'sheetBy', 'selBy', 'searchQuery', 'side', 'general', 'hideSide', 'mode', 'fonts', 'colWidths', 'cellSel', 'filter', 'reported', 'checkSettings', 'moveDir', 'moveSeq', 'set', 'select', 'selectCells', 'editSheet', 'undoSheet', 'redoSheet', 'checkAll', 'applyAllNewSources', 'collapseRows', 'splitAt', 'mergeChains', 'setGroupAuto', 'mergeSets', 'dissolveGroup', 'renameGroup');
+  const s = useStorePick('project', 'file', 'sheetBy', 'selBy', 'searchQuery', 'searchAdv', 'advOpts', 'side', 'general', 'hideSide', 'mode', 'fonts', 'colWidths', 'cellSel', 'filter', 'reported', 'checkSettings', 'moveDir', 'moveSeq', 'set', 'select', 'selectCells', 'editSheet', 'undoSheet', 'redoSheet', 'checkAll', 'applyAllNewSources', 'collapseRows', 'splitAt', 'mergeChains', 'setGroupAuto', 'mergeSets', 'dissolveGroup', 'renameGroup');
   const project = s.project!;
   const { sheet, sheetIdx, sel, fileDoc } = currentOf(s);
   // 收起組、條目串（雲端模式、開發者選項打開時）
@@ -353,9 +353,10 @@ export function EntryList() {
 
   const fileStd = currentFileStd(s);
   // 工具欄開著搜尋頁（或綜合頁的搜尋區塊）時，符合搜尋的條目高亮
-  const searchQ = s.searchQuery.trim();
+  // 符不符合目前的搜尋（基礎或進階）
+  const searchTest = useMemo(() => searchTester(s), [s.searchQuery, s.searchAdv, s.advOpts, s.side, s.hideSide]); // eslint-disable-line react-hooks/exhaustive-deps
   // 搜尋分頁開著，或綜合分頁裡的搜尋區塊沒收起來時，都算搜尋中
-  const searchOn = (s.side === 'search' || (s.side === 'general' && !s.general.closed.includes('search'))) && !s.hideSide && !!searchQ;
+  const searchOn = (s.side === 'search' || (s.side === 'general' && !s.general.closed.includes('search'))) && !s.hideSide && !!searchTest;
   // 每一條的標記和問題、各篩選的數量：條目、檢查結果、篩選變了才重算（選取、捲動不用重算）
   // 這個頁簽的自訂篩選條件：每一條符合哪些
   const cfs = useStore((st) => currentFilters(st));
@@ -398,11 +399,11 @@ export function EntryList() {
       return { items, visible, posOf: new Map(visible.map((i, k) => [i, k])) };
     }
     const pass = filtering ? (i: number) => { const r = all[i]; return passesFilter(filter, r.m, r.issues.length > 0, r.note, r.talk, r.extra); } : null;
-    const hit = searchOn ? (i: number) => searchHit(sheet.entries[i], searchQ) : null;
+    const hit = searchOn && searchTest ? (i: number) => searchTest(sheet.entries[i]) : null;
     const d = displayOf(useStore.getState(), pass, hit);
     return { items: d.items, visible: d.rows, posOf: d.posOf };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, filter, setsActive, setOpen, sel, searchOn, searchQ, sheet, fileDoc]);
+  }, [all, filter, setsActive, setOpen, sel, searchOn, searchTest, sheet, fileDoc]);
   // 條目 → 畫面上第幾列（Shift 延伸選取、拖動選取用）
   const vpos = useMemo(() => new Map(visible.map((i, k) => [i, k])), [visible]);
   const layout = setsActive ? sheetLayout(fileDoc, sheet, true) : null;
@@ -1059,7 +1060,7 @@ export function EntryList() {
           const ch = it.t === 'chain' ? it.c : null;
           return (
             <EntryRow key={it.key} rowKey={it.key} e={e} i={i} aiLock={aiLocked.includes(e.uid)} k={k} m={m} issues={issues} on={ch ? ch.idx.includes(sel) : i === sel}
-              hit={searchOn && (ch ? ch.idx.some((x) => searchHit(sheet.entries[x], searchQ)) : searchHit(e, searchQ))}
+              hit={searchOn && !!searchTest && (ch ? ch.idx.some((x) => searchTest(sheet.entries[x])) : searchTest(e))}
               selCols={selColsOf(i)} editing={editing && editing.uid === e.uid ? editing : null}
               customs={customs} cols={cols} fitId={colPx[0] - 2} fitSpk={colPx[1] - 12} fitSrc={colPx[2] - 16} fitTgt={colPx[3] - 32}
               fontId={fontId} fsId={fsId} fontSpk={cellFontCss(s.fonts, 'speaker')} fontSrc={cellFontCss(s.fonts, 'src')} fontTgt={cellFontCss(s.fonts, 'tgt')}
