@@ -1,3 +1,4 @@
+#[cfg(not(debug_assertions))]
 use tauri::Manager;
 
 /// 翻譯記憶的本地檔
@@ -106,15 +107,18 @@ fn hide_path(path: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
-        // 只能開一個 Verso：再開一次時，把已開的視窗還原並帶到最上層
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.webview_windows().values().next() {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
-        }))
+    let builder = tauri::Builder::default();
+    // 只能開一個 Verso：再開一次時，把已開的視窗還原並帶到最上層。
+    // 只限發布版：測試版（啟動Verso.bat，開發模式）跟發布版可以同時開
+    #[cfg(not(debug_assertions))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        if let Some(w) = app.webview_windows().values().next() {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }));
+    let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_fs::init())
