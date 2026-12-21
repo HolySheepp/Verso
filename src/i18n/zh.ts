@@ -171,15 +171,15 @@ export const ZH = {
   'filter.list': '條件', // 篩選面板左邊的條件清單
   'filter.clear': '清除全部條件', // 條件清單右上角的叉叉
   'filter.clearAgain': '再次點擊清除', // 同上，按第一次之後
-  'filter.and': '且 AND', // 條件之間的關係（點一下切換）
-  'filter.or': '或 OR', // 同上
+  'filter.and': '且', // 條件之間的關係（點一下切換）
+  'filter.or': '或', // 同上
   'filter.is': '是', // 條件前面的小框框打勾（滑鼠提示）
   'filter.not': '非', // 條件前面的小框框打叉（滑鼠提示）
   'filter.removeCond': '移除條件', // 條件清單每一列的叉叉
   'filter.group': '組成條件組', // 選到相鄰的條件時，左邊細線上的加號
   'filter.ungroup': '右鍵拆組', // 條件組左邊的細線（滑鼠提示）
   'filter.ungroupMenu': '取消分組', // 篩選條件右鍵選單
-  'filter.askSave': '「{name}」改過了，切換前要儲存嗎？', // 改了篩選器沒儲存就切換頁籤
+  'filter.askSave': '「{name}」有未儲存的編輯，是否儲存？', // 改了篩選器沒儲存就切換頁籤
   'filter.addCond': '加入條件', // 篩選面板右邊每個條件（加進清單）
   'list.op.blank': '空白', // 自訂篩選條件的條件
   'list.op.contains': '包含', // 自訂篩選條件的條件
@@ -295,11 +295,11 @@ export const ZH = {
   'search.pos.end': '結尾', // 進階搜尋：出現在結尾
   'search.replaceOn': '啟用取代', // 進階搜尋：取代框前的勾選框
   'search.scope': '範圍', // 進階搜尋條件：搜尋範圍下拉選單
-  'search.replace': '取代為', // 進階搜尋：取代輸入框
+  'search.replace': '取代為...', // 進階搜尋：取代輸入框
   'search.replaceAll': '全部取代', // 進階搜尋：按鈕
   'search.confirm': '確認?', // 全部取代按第一次之後
-  'search.replaceEntry': '取代這一條', // 搜尋結果每一筆的取代按鈕
-  'search.replaceOne': '取代這一處', // 點搜尋命中的字（滑鼠提示）
+  'search.replaceEntry': '取代本條內容', // 搜尋結果每一筆的取代按鈕
+  'search.replaceOne': '取代本處', // 點搜尋命中的字（滑鼠提示）
   'side.scope.filter': '篩選器', // 搜尋範圍：進階搜尋有篩選時，只搜目前檔案裡通過篩選的條目
   'cloud.projects': '管理專案', // 檔案選單（雲端模式）；對話框標題
   'cloud.needData': '請先在設定 > 雲端填 Verso 資料表，專案才會存起來', // 雲端模式：管理專案
@@ -344,12 +344,12 @@ export const ZH = {
   'team.noName': '這個團隊還沒有命名，給它取個名字吧！\n（團隊的其他成員也會看到這個名字，稍後可在團隊設定重新編輯）', // 新增團隊：團隊還沒有名稱
   'team.noAccess': '沒有這個團隊檔案的讀寫權限，請聯絡團隊擁有者', // 新增團隊、團隊設定
   'team.name': '團隊名稱', // 團隊設定
-  'team.nick': '暱稱', // 團隊設定：只有自己看得到
+  'team.nick': '顯示名稱', // 團隊設定：只有自己看得到
   'team.open': '前往連結', // 團隊設定：用瀏覽器打開團隊檔案
   'team.back': '返回', // 團隊設定的按鈕
   'team.save': '儲存', // 團隊設定：有未儲存的修改時
   'team.saved': '已儲存', // 團隊設定：沒有未儲存的修改時
-  'team.unsaved': '有未儲存的修改', // 團隊設定：返回時
+  'team.unsaved': '有未儲存的修改，確認返回？', // 團隊設定：返回時
   'team.discard': '不儲存並退出', // 同上的按鈕
   'team.saveExit': '儲存並退出', // 同上的按鈕
   'cloud.conflictNote': '#{id} 的備註已經被別人改過', // 雲端模式：寫回衝突
