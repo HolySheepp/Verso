@@ -1,7 +1,7 @@
 // 雲端模式外掛（測試版）：開發者選項的開關與登入、檔案選單的「新增／管理 Google 表」、設定表的對話框、寫回衝突的詢問。
 import { askFileMove } from '../../components/TmMoveAsk';
 // 整個資料夾（加上桌面外殼的 src-tauri/src/plugins/cloud）刪掉重新打包，就是沒有雲端模式的 Verso。
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { tx } from '../../i18n';
 import { fz } from '../../model/fonts';
 import { checkColumns, COLS, type ColKey } from '../../model/paste';
@@ -38,9 +38,9 @@ const menuItem: React.CSSProperties = {
 };
 
 /** 打開或關掉雲端模式（打開前本地檔案有沒存的修改就先問）；step 是啟動畫面的進度 */
-async function setCloud(on: boolean, step?: (p: number, text: string) => void) {
-  // 問「離開這個檔案前要儲存嗎？」：存或不存之後再打開
-  if (on && isDirty()) { useStore.setState({ askSave: { kind: 'leave', target: null, go: () => void setCloud(true) }, fileMenuOpen: false }); return; }
+async function setCloud(on: boolean, step?: (p: number, text: string) => void, reload = false) {
+  // 問「離開這個檔案前要儲存嗎？」：存或不存之後再打開（換團隊重新進入時不問：本來就在雲端模式）
+  if (on && !reload && isDirty()) { useStore.setState({ askSave: { kind: 'leave', target: null, go: () => void setCloud(true) }, fileMenuOpen: false }); return; }
   setConfig({ on });
   if (on) {
     useStore.getState().set({ cloudMode: true });
@@ -173,7 +173,6 @@ function Shell({ title, width, height, onClose, children, footer }: { title: str
   );
 }
 
-const NONE: string[] = [];
 
 /** Verso 存檔格式的分頁（第一列是 Verso 的欄位標題）：直接套用欄位範圍，不用自己選 */
 function versoFields(rows: string[][]): FieldMap | null {
@@ -214,7 +213,10 @@ function IconCloudSync({ done, spin, alert }: { done: boolean; spin: boolean; al
 /** 設定一份 Google 表：貼網址、選專案，再像匯入檔案一樣在預覽裡選各欄的範圍 */
 function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
   const close = () => useCloud.setState({ setup: null });
-  const projects = useStore((s) => s.project?.projects ?? NONE);
+  // 可選的專案：只有目前團隊的（資料表裡的專案、團隊裡的檔案用到的），不混進別的團隊或本地的
+  const teamProjects = useCloud((s) => s.projects);
+  const shared = useCloud((s) => s.shared);
+  const projects = useMemo(() => [...new Set([SHARED, ...teamProjects.map((p) => p.name), ...allSheets().map((x) => x.project || SHARED)])], [teamProjects, shared]);
   const oldOf = (sid?: string | null) => allSheets().find((x) => x.sid === sid);
   const old = oldOf(sid0);
   const [url, setUrl] = useState(sid0 ? `https://docs.google.com/spreadsheets/d/${sid0}` : '');
@@ -646,7 +648,7 @@ async function start(step: (p: number, text: string) => void) {
       const sid = sidOf(url) ?? '';
       // 打字到一半（還不是有效的網址）不算；整個清空才算換成沒有資料表
       if (!useStore.getState().cloudMode || sid === useCloud.getState().active || (!sid && url.trim())) return;
-      void (async () => { await setCloud(false); await setCloud(true); })();
+      void (async () => { await setCloud(false); await setCloud(true, undefined, true); })();
     }, 800);
   });
   // 雲端模式被別的地方關掉時，照正常流程收尾（寫回、拿掉雲端字典等）

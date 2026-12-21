@@ -26,13 +26,27 @@ const primary: React.CSSProperties = { height: 34, padding: '0 18px', background
 const noAccessText = (e: unknown) => (e instanceof NoAccess ? tx('team.noAccess') : errText(e));
 const portalHost = () => document.querySelector('.vd') ?? document.body;
 
-/** 按一次變紅，再按一次才執行（跟刪除備註一樣）；滑鼠離開就取消 */
+/** 按一次變紅，滑鼠旁邊出現「再次點擊移除」，再按一次才執行（跟刪除備註一樣）；滑鼠離開就取消 */
 function useArm() {
   const [armed, setArmed] = useState<string | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const reset = () => { setArmed(null); setPos(null); };
   return {
     armed,
-    reset: () => setArmed(null),
-    click: (key: string, run: () => void) => { if (armed === key) { setArmed(null); run(); } else setArmed(key); },
+    reset,
+    click: (key: string, run: () => void, ev: React.MouseEvent) => {
+      if (armed === key) { reset(); run(); return; }
+      setArmed(key);
+      // 位置換算成 App 裡的座標（介面有縮放）
+      const host = portalHost() as HTMLElement;
+      const r = host.getBoundingClientRect();
+      const sc = r.width / (host.offsetWidth || r.width) || 1;
+      setPos({ x: Math.round((ev.clientX - r.left) / sc + 12), y: Math.round(Math.max(4, (ev.clientY - r.top) / sc - 34)) });
+    },
+    tip: armed && pos ? createPortal(
+      <div role="status" style={{ position: 'fixed', left: pos.x, top: pos.y, zIndex: 80, pointerEvents: 'none', padding: '4px 8px', whiteSpace: 'nowrap', background: 'var(--pop)', border: '1px solid var(--line4)', borderRadius: 6, boxShadow: '0 6px 16px rgba(0,0,0,0.3)', fontSize: fz(11.5), fontWeight: 500, color: 'var(--errtx)' }}>
+        {tx('team.removeAgain')}
+      </div>, portalHost()) : null,
   };
 }
 
@@ -77,7 +91,7 @@ export function TeamPicker() {
                 <button type="button" className="ib" title={tx('team.rename')} aria-label={tx('team.rename')} style={actBtn} onClick={() => { arm.reset(); setRenaming(t.sid); }}><IconPenEdit size={13} sw={2.2} /></button>
                 <button type="button" className="ib" title={tx('team.config')} aria-label={tx('team.config')} style={actBtn} onClick={() => { arm.reset(); setOpen(false); setConfigOf(t.sid); }}><IconGear size={14} /></button>
                 <button type="button" className="ib" title={arm.armed === t.sid ? tx('team.removeAgain') : tx('team.remove')} aria-label={arm.armed === t.sid ? tx('team.removeAgain') : tx('team.remove')}
-                  style={arm.armed === t.sid ? armedBtn : actBtn} onClick={() => arm.click(t.sid, () => leaveTeam(t.sid))}><IconTrash size={13} /></button>
+                  style={arm.armed === t.sid ? armedBtn : actBtn} onClick={(ev) => arm.click(t.sid, () => leaveTeam(t.sid), ev)}><IconTrash size={13} /></button>
               </div>
             ))}
           </div>
@@ -87,6 +101,7 @@ export function TeamPicker() {
           </button>
         </div>
       )}
+      {arm.tip}
       {/* 對話框放到最外層（設定視窗裡會被縮在選單的寬度裡） */}
       {adding && createPortal(<AddTeam onClose={() => setAdding(false)} />, portalHost())}
       {config && teams.some((t) => t.sid === config) && createPortal(<TeamConfig team={teams.find((t) => t.sid === config)!} onClose={() => setConfigOf(null)} />, portalHost())}
@@ -220,12 +235,13 @@ function TeamConfig({ team, onClose }: { team: CloudTeam; onClose(): void }) {
         </div>
         <div style={{ display: 'flex' }} onMouseLeave={arm.reset}>
           <button type="button" className="btn btn-ghost" style={arm.armed ? { ...ghost, background: 'rgba(217,114,94,0.2)', color: 'var(--errtx)', border: '1px solid transparent' } : { ...ghost, color: 'var(--errtx)' }}
-            onClick={() => arm.click('x', () => { leaveTeam(team.sid); onClose(); })}>
+            onClick={(ev) => arm.click('x', () => { leaveTeam(team.sid); onClose(); }, ev)}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><IconTrash size={13} />{arm.armed ? tx('team.removeAgain') : tx('team.remove')}</span>
           </button>
         </div>
         {err && <div role="alert" style={{ fontSize: fz(12.5), color: 'var(--errtx)' }}>{err}</div>}
       </Frame>
+      {arm.tip}
       {ask && (
         <ConfirmDialog zIndex={70} width={460} title={tx('team.unsaved')} choices={[
           { label: tx('team.back'), onClick: () => setAsk(false) },

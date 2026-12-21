@@ -909,13 +909,19 @@ export function ensureStubs() {
 
 /** 換資料表：軟體裡的雲端檔案和各種暫存全部清掉（Google 上的都不動） */
 function resetCloudFiles() {
+  const oldProjects = useCloud.getState().projects.map((x) => x.name);
   // 先清掉清單和暫存，再拿掉檔案（不然會被當成「不小心不見的檔案」補回來）
   loaded.clear(); base.clear(); inflight.clear(); lastSeen.clear(); lastRead.clear();
   localRemoved.clear(); fileData.clear(); filesRows.clear(); setsDirty.clear(); pendingNew.clear();
   setConfig({ sheets: [], hidden: [], last: undefined, lastPos: undefined });
   useCloud.setState({ shared: [], projects: [], conflicts: [], unsynced: false });
   const p = useStore.getState().project;
-  if (p) asInternal(() => useStore.setState({ project: { ...p, files: p.files.filter((f) => !f.cloud) } }));
+  if (p) {
+    // 上一個團隊的專案也拿掉（本地檔案、本地字典還在用的留著）
+    const used = new Set([SHARED, ...p.files.filter((f) => !f.cloud).map((f) => f.project), ...p.dicts.filter((d) => !d.cloud).map((d) => d.project)]);
+    const gone = new Set([...p.files.filter((f) => f.cloud).map((f) => f.project), ...useStore.getState().cloudProjects, ...oldProjects]);
+    asInternal(() => useStore.setState({ project: { ...p, files: p.files.filter((f) => !f.cloud), projects: p.projects.filter((x) => used.has(x) || !gone.has(x)) } }));
+  }
 }
 
 /** 不再使用這份試算表（只是這台電腦不列出來，Google 和資料表裡的都不動） */
