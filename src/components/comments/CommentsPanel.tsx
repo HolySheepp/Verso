@@ -14,7 +14,7 @@ export interface CommentsPanelProps {
   /** 唯讀的虛線區塊：原備註、設定 Google 表時另外抓的欄 */
   srcNotes?: { name: string; text: string; node?: React.ReactNode }[];
   /** 搜尋中：留言裡命中搜尋的字標出來 */
-  hlText?: (text: string) => React.ReactNode;
+  hlText?: (text: string, m?: { id: string; author: string }) => React.ReactNode;
   notes: CommentThread[];
   me: string;
   /** 改留言：給的是「拿最新的留言算出新的」，等使用者填名字的期間同步進來的留言才不會被蓋掉 */
@@ -276,7 +276,7 @@ export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, en
                 <span className="vc-quote-t">{q ? q.msg.text : tx('cm.quoteGone')}</span>
               </button>
             )}
-            <span className="vc-text" style={{ color: dim ? 'var(--mute2)' : 'var(--text)' }}>{hlText ? hlText(m.text) : m.text}</span>
+            <span className="vc-text" style={{ color: dim ? 'var(--mute2)' : 'var(--text)' }}>{hlText ? hlText(m.text, m) : m.text}</span>
           </div>
 
           {hasTab && (
@@ -319,7 +319,7 @@ export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, en
       <button key={domId} type="button" id={domId} data-bub={domId} className="vc-collapsed" aria-label={tx('cm.collapsedOpen', { name: m.author, text: m.text })}
         onClick={() => setOpenResolved((o) => ({ ...o, [m.id]: true }))}>
         <ICheck />
-        <span className="vc-collapsed-t">{m.author}{tx('common.colon')}{hlText ? hlText(m.text) : m.text}</span>
+        <span className="vc-collapsed-t">{m.author}{tx('common.colon')}{hlText ? hlText(m.text, m) : m.text}</span>
         {n > 0 && <span className="vc-count">{n}</span>}
       </button>
     );

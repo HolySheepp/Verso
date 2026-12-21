@@ -1,4 +1,5 @@
 import { tx, dictVersion } from '../i18n';
+import { AI_AUTHOR } from '../model/aiNote';
 import { bootLang } from '../i18n/lang';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
@@ -679,7 +680,7 @@ export const DEFAULT_COL_WIDTHS = [9, 12, 39.5, 39.5];
 export const shownSrc = (e: Entry) => e.upd?.src ?? e.src;
 
 /** 取代用的目標：第幾個檔案、頁簽、條目；field、start 指定只換某一欄的某一處 */
-export interface ReplaceTarget { f: number; sh: number; i: number; field?: string; start?: number }
+export interface ReplaceTarget { f: number; sh: number; i: number; field?: string; start?: number; /** 雲端留言：哪一則 */ msg?: string }
 /** 搜尋結果看得到嗎（搜尋分頁開著，或綜合分頁的搜尋區塊沒收起） */
 export const searchVisible = (s: Pick<State, 'side' | 'general' | 'hideSide'>) => (s.side === 'search' || (s.side === 'general' && !s.general.closed.includes('search'))) && !s.hideSide;
 /** 目前的搜尋（看不到搜尋結果、沒打字時是 null）：條目欄、工作欄用它畫命中的字 */
@@ -691,10 +692,46 @@ export function searchCtxOf(s: Pick<State, 'side' | 'general' | 'hideSide' | 'se
 /** 可以取代嗎：進階搜尋、不是唯讀模式 */
 export const canReplace = (s: Pick<State, 'searchAdv' | 'side' | 'hideSide' | 'mode' | 'replaceOn'>) => advOn(s) && s.mode !== 'view' && s.replaceOn;
 /** 這個模式可以改哪些欄（取代只換這些欄）：原文、ID、發話者只有原文修正模式；譯文是翻譯、驗證模式；備註是唯讀以外（雲端的留言不算） */
-export function replaceableFields(mode: Mode, e: Entry): string[] {
+export function replaceableFields(mode: Mode, _e?: Entry): string[] {
   if (mode === 'view') return [];
-  const note = e.comments ? [] : ['note'];
+  const note = ['note'];
   return mode === 'source' ? ['id', 'speaker', 'src', ...note] : mode === 'translate' || mode === 'verify' ? ['tgt', ...note] : note;
+}
+/** 雲端留言裡可以取代的：自己寫的、AI 寫的（跟編輯留言的規則一樣） */
+const myMsg = (author: string, me: string) => author === AI_AUTHOR || (!!me && author === me);
+/**
+ * 取代一條裡命中的字；picks 指定只換哪些（沒有 field 是整條）。換不了就回傳原本的條目
+ * 雲端檔案的備註是留言：只換自己寫的留言（msg 指定只換那一則）
+ */
+export function replaceIn(ctx: SearchCtx, mode: Mode, me: string, e: Entry, rep: string, picks: Omit<ReplaceTarget, 'f' | 'sh' | 'i'>[] = [{}]): Entry {
+  let x = e;
+  for (const field of replaceableFields(mode, e)) {
+    const ps = picks.filter((t) => !t.field || t.field === field);
+    if (!ps.length) continue;
+    const only = ps.every((t) => t.start !== undefined) ? ps : null;
+    const pick = (spans: { start: number; end: number }[], msg?: string) => (only ? spans.filter((sp) => only.some((t) => t.start === sp.start && t.msg === msg)) : spans);
+    if (field === 'note' && x.comments?.length) {
+      let changed = false;
+      const fix = <T extends { id: string; author: string; text: string; edited?: boolean }>(m: T): T => {
+        if (!myMsg(m.author, me)) return m;
+        const use = pick(rangesIn(ctx, x, 'note', m.text), m.id);
+        if (!use.length) return m;
+        changed = true;
+        return { ...m, text: replaceSpans(m.text, use, rep), edited: true };
+      };
+      const list = x.comments.map((t) => { const t2 = fix(t); const replies = t.replies.map(fix); return t2 === t && replies.every((r, k) => r === t.replies[k]) ? t : { ...t2, replies }; });
+      if (changed) {
+        const base = x.noteBase ?? parseNote(x.note, x.comments).base;
+        x = { ...x, comments: list, noteBase: base, note: composeNote(base, list) };
+      }
+      continue;
+    }
+    const text = colText(x, field);
+    const use = pick(rangesIn(ctx, x, field, text));
+    if (!use.length) continue;
+    x = setField(x, field, replaceSpans(text, use, rep));
+  }
+  return x;
 }
 /** 改一欄 */
 function setField(e: Entry, field: string, v: string): Entry {
@@ -1375,18 +1412,7 @@ export const useStore = create<Store>((set, get) => {
           const entries = sh.entries.map((e, i) => {
             const tl = want.get(i);
             if (!tl || locked.has(e.uid)) return e;
-            let x = e;
-            for (const field of replaceableFields(s.mode, e)) {
-              const picks = tl.filter((t) => !t.field || t.field === field);
-              if (!picks.length) continue;
-              const text = colText(x, field);
-              const spans = rangesIn(ctx, x, field, text);
-              if (!spans.length) continue;
-              const only = picks.every((t) => t.start !== undefined) ? new Set(picks.map((t) => t.start)) : null;
-              const use = only ? spans.filter((sp) => only.has(sp.start)) : spans;
-              if (!use.length) continue;
-              x = setField(x, field, replaceSpans(text, use, s.replaceText));
-            }
+            const x = replaceIn(ctx, s.mode, s.userName.trim(), e, s.replaceText, tl);
             if (x === e) return e;
             if (!entryFits(x)) { tooLong = true; return e; }
             any = true; n++;

@@ -35,3 +35,18 @@ describe('進階搜尋的取代', () => {
     expect(useStore.getState().replaceSearch([{ f: 0, sh: 0, i: 0 }])).toBe(0);
   });
 });
+
+describe('雲端留言的取代', () => {
+  it('只換自己寫的留言', () => {
+    setup('translate');
+    const ent = { ...e(2, 'x', 'y'), comments: [
+      { id: 'm1', author: 'me', time: '', text: 'cat here', replies: [{ id: 'r1', author: 'Amy', time: '', text: 'cat too' }] },
+    ] } as unknown as Entry;
+    const doc = useStore.getState().project!.files[0];
+    useStore.setState({ userName: 'me', project: { ...useStore.getState().project!, files: [{ ...doc, cloud: { sid: 's' }, sheets: [{ name: 'S', entries: [ent] }] }] } });
+    expect(useStore.getState().replaceSearch([{ f: 0, sh: 0, i: 0 }])).toBe(1);
+    const c = ents()[0].comments!;
+    expect(c[0].text).toBe('fox here');
+    expect(c[0].replies[0].text).toBe('cat too');
+  });
+});

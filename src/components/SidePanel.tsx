@@ -5,9 +5,9 @@ import { tx } from '../i18n';
 import { MAX_CELL_CHARS } from '../model/names';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { advOn, canReplace, filterPassOf, replaceableFields, searchScopeOf, searchText, type Filter } from '../state/store';
+import { advOn, canReplace, filterPassOf, replaceIn, replaceableFields, searchScopeOf, searchText, type Filter } from '../state/store';
 import { advHit, rangesIn, type AdvOpts } from '../model/advSearch';
-import { colText } from '../model/customFilter';
+import { AI_AUTHOR } from '../model/aiNote';
 import { HitText } from './HitText';
 import { TextMarks } from './TextMarks';
 import { useSearchCtx } from '../state/useSearchCtx';
@@ -439,6 +439,7 @@ function SearchResults({ results, files, dq, q, compact }: { results: SearchHit[
   const repOn = useStore((s) => canReplace(s));
   const mode = useStore((s) => s.mode);
   const aiLocked = useStore((s) => s.aiLocked);
+  const me = useStore((s) => s.userName.trim());
   const rep = (t: { f: number; sh: number; i: number; field?: string; start?: number }) => { useStore.getState().replaceSearch([t]); };
   return (
     <>
@@ -448,7 +449,7 @@ function SearchResults({ results, files, dq, q, compact }: { results: SearchHit[
         const e = files[r.f]?.sheets[r.sh]?.entries[r.i];
         // 可以取代的欄（這個模式能改的，AI 正在處理的不行）
         const fields = e && repOn && !aiLocked.includes(e.uid) ? replaceableFields(mode, e) : [];
-        const canRep = !!e && !!sctx && fields.some((f) => rangesIn(sctx, e, f, colText(e, f)).length > 0);
+        const canRep = !!e && !!sctx && fields.length > 0 && replaceIn(sctx, mode, me, e, '\u0000') !== e;
         const hl = (field: string, text: string) => (e && sctx ? <HitText text={text} spans={rangesIn(sctx, e, field, text)} onPick={fields.includes(field) ? (start) => rep({ f: r.f, sh: r.sh, i: r.i, field, start }) : undefined} /> : text);
         const src = e ? shownSrc(e) : r.src;
         return (
@@ -724,6 +725,7 @@ function NotesSectionInner() {
   const cur = entry!;
   // 搜尋中：不能打字的備註、原備註、其他欄位標出命中搜尋的字
   const sctx = useSearchCtx();
+  const canRep = useStore((st) => canReplace(st) && !st.aiLocked.includes(cur.uid));
   const [noteEl, setNoteEl] = useState<HTMLTextAreaElement | null>(null);
   // 雲端檔案的備註是留言對話框
   const cloud = !!fileDoc.cloud;
@@ -823,7 +825,8 @@ function NotesSectionInner() {
         <div style={{ position: 'relative', flex: '1 1 0', minHeight: 100 }}>
           <CommentsPanel key={cur.uid} entryKey={cur.uid} notes={cur.comments ?? []} me={s.userName.trim()}
             srcNotes={[{ name: tx('cm.srcNote'), text: cur.noteBase ?? '' }, ...(cur.extraNotes ?? [])].map((x, k) => ({ ...x, node: sctx ? <HitText text={x.text} spans={rangesIn(sctx, cur, k === 0 ? 'note' : 'x:' + x.name, x.text)} /> : undefined }))}
-            hlText={sctx ? (t) => <HitText text={t} spans={rangesIn(sctx, cur, 'note', t)} /> : undefined}
+            hlText={sctx ? (t, m) => <HitText text={t} spans={rangesIn(sctx, cur, 'note', t)}
+              onPick={m && canRep && (m.author === AI_AUTHOR || m.author === s.userName.trim()) ? (start) => { useStore.getState().replaceSearch([{ f: s.file, sh: currentOf(s).sheetIdx, i: currentOf(s).sel, field: 'note', start, msg: m.id }]); } : undefined} /> : undefined}
             readOnly={mode === 'view'} ensureName={ensureUserName} onChange={(update) => s.setComments(cur.uid, update)} />
         </div>
       )}
