@@ -58,7 +58,10 @@ const ALLOWED_URLS: &[&str] = &["https://github.com/HolySheepp/Verso/releases/la
 #[tauri::command]
 fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    if !ALLOWED_URLS.contains(&url.as_str()) {
+    // 團隊檔案（Google 試算表）的連結也可以打開：只允許固定格式，ID 只能是英數字、底線、連字號
+    let sheet = url.strip_prefix("https://docs.google.com/spreadsheets/d/").and_then(|x| x.strip_suffix("/edit"))
+        .is_some_and(|id| id.len() >= 20 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+    if !sheet && !ALLOWED_URLS.contains(&url.as_str()) {
         return Err("不允許的網址".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())

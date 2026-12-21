@@ -37,6 +37,8 @@ export interface CloudSets {
   /** 這個分頁的自訂篩選條件 */
   filters?: import('../../model/customFilter').CustomFilter[];
 }
+/** 加入過的團隊（一個團隊一份 Verso 資料表）：nick 是自己取的暱稱（只有自己看得到），name 是上次讀到的團隊名稱 */
+export interface CloudTeam { sid: string; nick?: string; name?: string }
 export interface CloudConfig {
   on: boolean; clientId: string; clientSecret: string; sheets: CloudSheet[];
   /** Verso 資料表的網址（標記、建議翻譯、修改、各檔案的欄位設定存在這裡，大家共用） */
@@ -55,6 +57,8 @@ export interface CloudConfig {
   localPresets?: { name: string; std: LengthStd }[];
   /** 軟體裡的雲端檔案、清單是從哪份資料表來的（資料表換了就全部清掉，照新的資料表重來） */
   activeData?: string;
+  /** 加入過的團隊（存在這台電腦） */
+  teams?: CloudTeam[];
 }
 
 const EMPTY: CloudConfig = { on: false, clientId: '', clientSecret: '', sheets: [] };

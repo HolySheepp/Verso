@@ -27,6 +27,8 @@ import { builtinClient, useRate, errText, insertCol, login, loginStatus, logout,
 import { allSheets, loadConfig, setConfig, toFields, toFieldMap, useCloud, type CloudSheet, type CloudTab } from './config';
 import { fidOf, saveCachesNow, previewKeys, wholeColumns, removedNow, setRemoved, rememberPos, isVersoTab, convertVersoTab, removeRows, tabRemove, rowOp, tabRename, tabDelete, tabInsert, currentSid, enterCloud, flushAll, pickShown, putSheet, refreshAll, removeSheet, resolveConflict, setSkill, watchStore } from './sync';
 import { isIdle, onWake } from './idle';
+import { TeamPicker } from './TeamPicker';
+import { migrateTeams } from './teams';
 
 const btn: React.CSSProperties = { height: 32, padding: '0 14px', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 8, fontSize: fz(12.5) };
 const primary: React.CSSProperties = { height: 36, padding: '0 18px', background: 'var(--primary)', border: 0, borderRadius: 8, color: '#ffffff', fontSize: fz(13), fontWeight: 600 };
@@ -87,9 +89,8 @@ function CloudDevOption() {
           </>}
           <label htmlFor="verso-cloud-user" style={label}>{tx('cloud.userName')}</label>
           <input id="verso-cloud-user" className="field" value={cfg.userName ?? ''} placeholder={tx('cloud.userNameHint')} onChange={(e) => setConfig({ userName: cleanName(e.target.value) })} />
-          <label htmlFor="verso-cloud-data" style={label}>{tx('cloud.dataUrl')}</label>
-          <input id="verso-cloud-data" className="field" value={cfg.dataUrl ?? ''} placeholder="https://docs.google.com/spreadsheets/d/…" onChange={(e) => setConfig({ dataUrl: e.target.value })} />
-          <span style={{ gridColumn: '2', fontSize: fz(12), color: 'var(--mute)', marginTop: -4 }}>{tx('cloud.dataHint')}</span>
+          <span style={label}>{tx('cloud.dataUrl')}</span>
+          <TeamPicker />
           <label htmlFor="verso-cloud-tm" style={label}>{tx('cloud.tmUrl')}</label>
           <input id="verso-cloud-tm" className="field" value={cfg.tmUrl ?? ''} placeholder="https://docs.google.com/spreadsheets/d/…" onChange={(e) => setConfig({ tmUrl: e.target.value })} />
           <span style={{ gridColumn: '2', display: 'flex', alignItems: 'center', gap: 10, fontSize: fz(12), color: 'var(--mute)', marginTop: -4 }}>
@@ -572,6 +573,7 @@ function Overlay() {
 /** 軟體開好後：讀設定、登入狀態；上次開著雲端模式就打開，之後每分鐘重新讀取 */
 async function start(step: (p: number, text: string) => void) {
   const cfg = await loadConfig();
+  migrateTeams();
   useStore.setState({ userName: cleanName(cfg.userName ?? '') });
   useCloud.subscribe((c, prev) => { if (c.cfg.userName !== prev.cfg.userName) useStore.setState({ userName: cleanName(c.cfg.userName ?? '') }); });
   watchStore();

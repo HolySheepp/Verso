@@ -8,6 +8,7 @@ import { stdToText, textToStd, type LengthStd, type StdValue } from '../../model
 import { showToast, useStore, withProject } from '../../state/store';
 import { addTab, appendRows, deleteRows, errText, readTabs, sidOf, tabGrids, writeRows } from './api';
 import { dataSid, setConfig, useCloud } from './config';
+import { patchTeam, TEAM_NAME_KEY } from './teams';
 
 export interface CloudProject { name: string; dictUrl: string; std?: StdValue }
 
@@ -46,6 +47,7 @@ export async function readProjects() {
   sRows.forEach((v, r) => {
     if (r === 0 || !v[0]) return;
     setRows.set(v[0], r);
+    if (v[0] === TEAM_NAME_KEY) patchTeam(did, { name: (v[1] ?? '').trim() });
     if (v[0] === PRESETS) { try { const x = JSON.parse(v[1] ?? '[]'); if (Array.isArray(x)) presets = x; } catch { /* 壞掉就不用 */ } }
   });
   useCloud.setState({ projects });
