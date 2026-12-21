@@ -291,6 +291,11 @@ export const ZH = {
   'search.pos.start': '開頭', // 進階搜尋：出現在開頭
   'search.pos.mid': '文中', // 進階搜尋：出現在中間（不在開頭也不在結尾）
   'search.pos.end': '結尾', // 進階搜尋：出現在結尾
+  'search.replace': '取代為', // 進階搜尋：取代輸入框
+  'search.replaceAll': '全部取代', // 進階搜尋：按鈕
+  'search.confirm': '確認?', // 全部取代按第一次之後
+  'search.replaceEntry': '取代這一條', // 搜尋結果每一筆的取代按鈕
+  'search.replaceOne': '取代這一處', // 點搜尋命中的字（滑鼠提示）
   'side.scope.filter': '篩選器', // 搜尋範圍：進階搜尋有篩選時，只搜目前檔案裡通過篩選的條目
   'cloud.projects': '管理專案', // 檔案選單（雲端模式）；對話框標題
   'cloud.needData': '請先在設定 > 雲端填 Verso 資料表，專案才會存起來', // 雲端模式：管理專案

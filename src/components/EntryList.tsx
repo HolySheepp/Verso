@@ -1,10 +1,12 @@
 import { filterOn } from '../model/filterExpr';
+import { rangesIn, type SearchCtx } from '../model/advSearch';
+import { HitText } from './HitText';
 import { tx } from '../i18n';
 import { plugins } from '../plugins/registry';
 import { rowHook } from '../plugins/hooks';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { currentFilters, hasResolved, shownCount, currentOf, hasNote, hasTalk, hasPendingUpdate, passesFilter, searchTester, useStorePick, visibleIssues, currentFileStd } from '../state/store';
+import { currentFilters, hasResolved, shownCount, currentOf, hasNote, hasTalk, hasPendingUpdate, passesFilter, searchTester, searchCtxOf, canReplace, replaceableFields, useStorePick, visibleIssues, currentFileStd } from '../state/store';
 import { FilterPanel } from './FilterPanel';
 import { effectiveMark, markName, markVisual } from '../model/marks';
 import { columnToClipboard, parseHtmlTable, parseTsv, writeColumn } from '../model/clipboard';
@@ -87,6 +89,8 @@ interface RowHandlers {
   railClick(key: string): void;
   /** 滑鼠移到導軌上、離開導軌 */
   railHover(key: string | null): void;
+  /** 點搜尋命中的字：只取代這一處 */
+  replaceAt(i: number, field: string, start: number): void;
 }
 
 interface RowProps {
@@ -101,6 +105,9 @@ interface RowProps {
   on: boolean;
   /** 符合工具欄搜尋 */
   hit: boolean;
+  /** 目前的搜尋（畫命中的字）；repFields：點了可以取代的欄 */
+  sctx?: SearchCtx | null;
+  repFields?: string[] | null;
   /** 這一行選到的欄，例如 "0,3" */
   selCols: string;
   /** 這一行正在格子裡編輯的話 */
@@ -156,12 +163,19 @@ function CellEditor({ text, h, uid, c }: { text: string; h: React.RefObject<RowH
 }
 
 /** 條目欄的一行：只有自己的內容、選取、標記等變了才重畫 */
-const EntryRow = memo(function EntryRow({ e, i, aiLock, k, m, issues, on, hit, selCols, editing, customs, cols, fitId, fitSpk, fitSrc, fitTgt, fontId, fsId, fontSpk, fontSrc, fontTgt, ovfId, ovfSpk, ovfSrc, ovfTgt, h, rowKey, depth = 0, outlier, chainN, chainSrc, chainTpl, chainWarn, enter, leave, railG, gEnd, railC, cEnd, hotG, hotC }: RowProps) {
+const EntryRow = memo(function EntryRow({ e, i, aiLock, k, m, issues, on, hit, sctx, repFields, selCols, editing, customs, cols, fitId, fitSpk, fitSrc, fitTgt, fontId, fsId, fontSpk, fontSrc, fontTgt, ovfId, ovfSpk, ovfSrc, ovfTgt, h, rowKey, depth = 0, outlier, chainN, chainSrc, chainTpl, chainWarn, enter, leave, railG, gEnd, railC, cEnd, hotG, hotC }: RowProps) {
   const doubt = m === 'doubt' || !!outlier || !!chainWarn, ver = m === 'verified', ign = m === 'ignore';
   // 收起的條目串：原文、譯文欄顯示整串的（拿掉標籤數字）
   const srcText = chainN ? chainSrc ?? '' : e.upd?.src ?? e.src;
   const tgtText = chainN ? chainTpl ?? '' : e.tgt;
   const label = tx('list.010', { v1: markName(customs, m) });
+  // 搜尋中：命中的字個別高亮（收起的條目串顯示的是整串的文字，不標）
+  const hl = (field: string, text: string): React.ReactNode => {
+    if (!sctx || chainN || !text) return text;
+    const spans = rangesIn(sctx, e, field, text);
+    const pick = repFields?.includes(field) ? (start: number) => h.current.replaceAt(i, field, start) : undefined;
+    return <HitText text={text} spans={spans} onPick={pick} />;
+  };
   const cellProps = (c: CellCol) => {
     const isSel = selCols.includes(String(c));
     return {
@@ -183,7 +197,7 @@ const EntryRow = memo(function EntryRow({ e, i, aiLock, k, m, issues, on, hit, s
       borderTop: `1px solid ${doubt ? 'var(--dbline)' : chainN ? 'var(--line3)' : 'transparent'}`,
       borderBottom: `1px solid ${doubt ? 'var(--dbline)' : chainN ? 'var(--line3)' : 'transparent'}`,
       // 組、串裡的條目和收起的串：底色稍微不同（不用主題色）
-      backgroundColor: doubt ? (on ? 'var(--dbon)' : 'var(--db)') : hit ? 'var(--acc-soft)' : chainN || railC ? 'var(--chainbg)' : railG || depth ? 'var(--setbg)' : 'transparent',
+      backgroundColor: doubt ? (on ? 'var(--dbon)' : 'var(--db)') : chainN || railC ? 'var(--chainbg)' : railG || depth ? 'var(--setbg)' : 'transparent',
       boxShadow: hit ? 'inset 3px 0 0 var(--accent)' : undefined,
     }}>
       {railG && <span className={'set-rail' + (gEnd ? ' set-rail-end' : '') + (hotG ? ' set-rail-on' : '')} style={{ left: 0 }} aria-hidden="true" title={tx('sets.fold')}
@@ -223,16 +237,16 @@ const EntryRow = memo(function EntryRow({ e, i, aiLock, k, m, issues, on, hit, s
       </span>
       <div role="row" style={{ minWidth: 0, minHeight: 38, display: 'grid', gridTemplateColumns: cols, alignItems: 'stretch', fontSize: fz(13) }}>
         <span {...cellProps(0)} title={e.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', minWidth: 0, padding: '4px 0', fontFamily: 'var(--font-id)', fontSize: 'var(--fs-id)' }}>
-          {editor(0) ?? <CellText mode={ovfId} fontSize={fsId} fit={{ width: fitId, font: fontId, text: e.id }} style={{ paddingRight: 2, textAlign: 'right', color: ver ? 'var(--mute3)' : 'var(--mute)' }}>{e.id}</CellText>}
+          {editor(0) ?? <CellText mode={ovfId} fontSize={fsId} fit={{ width: fitId, font: fontId, text: e.id }} style={{ paddingRight: 2, textAlign: 'right', color: ver ? 'var(--mute3)' : 'var(--mute)' }}>{hl('id', e.id)}</CellText>}
         </span>
         <span {...cellProps(1)} title={e.speaker} style={{ display: 'flex', alignItems: 'center', minWidth: 0, padding: '4px 8px 4px 4px', fontFamily: 'var(--font-spk)', fontSize: 'var(--fs-spk)', color: ver ? 'var(--mute3)' : 'var(--text2)' }}>
-          {editor(1) ?? <CellText mode={ovfSpk} fontSize="var(--fs-spk)" fit={{ width: fitSpk, font: fontSpk, text: e.speaker }}>{e.speaker}</CellText>}
+          {editor(1) ?? <CellText mode={ovfSpk} fontSize="var(--fs-spk)" fit={{ width: fitSpk, font: fontSpk, text: e.speaker }}>{hl('speaker', e.speaker)}</CellText>}
         </span>
         <span {...cellProps(2)} style={{ display: 'flex', alignItems: 'center', minWidth: 0, padding: '9px 16px 9px 0', lineHeight: 1.45, color: ver ? 'var(--mute2)' : 'var(--text)', fontSize: SRC_FS, fontFamily: 'var(--font-src)' }}>
           {/* 原文更新：顯示新原文 */}
           {editor(2) ?? (e.upd?.removed
             ? <span style={{ fontSize: SRC_FS, color: 'var(--mute3)' }}>{tx('list.014')}</span>
-            : <CellText mode={ovfSrc} fontSize={SRC_FS} fit={{ width: fitSrc, font: fontSrc, text: srcText }}>{srcText}</CellText>)}
+            : <CellText mode={ovfSrc} fontSize={SRC_FS} fit={{ width: fitSrc, font: fontSrc, text: srcText }}>{hl('src', srcText)}</CellText>)}
         </span>
         <span {...cellProps(3)} style={{
           fontSize: TGT_FS, fontFamily: 'var(--font-tgt)',
@@ -247,7 +261,7 @@ const EntryRow = memo(function EntryRow({ e, i, aiLock, k, m, issues, on, hit, s
                   <IconWarn size={13} sw={2.2} />
                 </span>
               )}
-              {tgtText || (ign ? tx('list.015') : tx('list.016'))}
+              {tgtText ? hl('tgt', tgtText) : (ign ? tx('list.015') : tx('list.016'))}
             </CellText>
           )}
         </span>
@@ -355,6 +369,11 @@ export function EntryList() {
   // 工具欄開著搜尋頁（或綜合頁的搜尋區塊）時，符合搜尋的條目高亮
   // 符不符合目前的搜尋（基礎或進階）
   const searchTest = useMemo(() => searchTester(s), [s.searchQuery, s.searchAdv, s.advOpts, s.side, s.hideSide]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sctx = useMemo(() => searchCtxOf(s), [s.searchQuery, s.searchAdv, s.advOpts, s.side, s.hideSide, s.general]); // eslint-disable-line react-hooks/exhaustive-deps
+  const repOn = canReplace(s);
+  // 可以取代的欄（雲端留言的備註不算，分兩種；固定的陣列，行元件才不會每次重畫）
+  const repPlain = useMemo(() => (repOn ? replaceableFields(s.mode, {} as Entry) : null), [repOn, s.mode]);
+  const repCloud = useMemo(() => (repOn ? replaceableFields(s.mode, { comments: [] } as unknown as Entry) : null), [repOn, s.mode]);
   // 搜尋分頁開著，或綜合分頁裡的搜尋區塊沒收起來時，都算搜尋中
   const searchOn = (s.side === 'search' || (s.side === 'general' && !s.general.closed.includes('search'))) && !s.hideSide && !!searchTest;
   // 每一條的標記和問題、各篩選的數量：條目、檢查結果、篩選變了才重算（選取、捲動不用重算）
@@ -821,6 +840,7 @@ export function EntryList() {
     toggleChain: (i) => { const c = layout?.chainOf.get(i); if (c) toggleSet('c:' + c.id); },
     railClick: (key) => { setRailHot(null); toggleSet(key, false, true); },
     railHover: (key) => setRailHot(key),
+    replaceAt: (i, field, start) => { useStore.getState().replaceSearch([{ f: s.file, sh: sheetIdx, i, field, start }]); },
   };
 
   // ---- 收起組、條目串的右鍵選單項目 ----
@@ -1061,6 +1081,7 @@ export function EntryList() {
           return (
             <EntryRow key={it.key} rowKey={it.key} e={e} i={i} aiLock={aiLocked.includes(e.uid)} k={k} m={m} issues={issues} on={ch ? ch.idx.includes(sel) : i === sel}
               hit={searchOn && !!searchTest && (ch ? ch.idx.some((x) => searchTest(sheet.entries[x])) : searchTest(e))}
+              sctx={sctx} repFields={aiLocked.includes(e.uid) ? null : e.comments ? repCloud : repPlain}
               selCols={selColsOf(i)} editing={editing && editing.uid === e.uid ? editing : null}
               customs={customs} cols={cols} fitId={colPx[0] - 2} fitSpk={colPx[1] - 12} fitSrc={colPx[2] - 16} fitTgt={colPx[3] - 32}
               fontId={fontId} fsId={fsId} fontSpk={cellFontCss(s.fonts, 'speaker')} fontSrc={cellFontCss(s.fonts, 'src')} fontTgt={cellFontCss(s.fonts, 'tgt')}

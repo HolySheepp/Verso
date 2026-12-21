@@ -5,8 +5,12 @@ import { tx } from '../i18n';
 import { MAX_CELL_CHARS } from '../model/names';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { advOn, filterPassOf, searchScopeOf, searchText, type Filter } from '../state/store';
-import { advHit, type AdvOpts } from '../model/advSearch';
+import { advOn, canReplace, filterPassOf, replaceableFields, searchScopeOf, searchText, type Filter } from '../state/store';
+import { advHit, rangesIn, type AdvOpts } from '../model/advSearch';
+import { colText } from '../model/customFilter';
+import { HitText } from './HitText';
+import { TextMarks } from './TextMarks';
+import { useSearchCtx } from '../state/useSearchCtx';
 import { AdvOptions, SearchModeSwitch } from './AdvSearch';
 import { FunnelIcon } from './FilterPanel';
 import { currentOf, hitSrc, skillHits, shownSrc, currentProjectOf, dictEnabledIn, overrideKey, searchHit, useStore, useStorePick, type SideTab, currentFileStd, isShown, dictDefaultOn, ensureUserName } from '../state/store';
@@ -432,23 +436,70 @@ function SearchResults({ results, files, dq, q, compact }: { results: SearchHit[
     setJumpTo(null);
   }, [jumpTo, shown]);
   const here = useStore(useShallow((s) => { const c = currentOf(s); return { f: s.file, sh: c.sheetIdx, i: c.sel }; }));
+  const sctx = useSearchCtx();
+  const repOn = useStore((s) => canReplace(s));
+  const mode = useStore((s) => s.mode);
+  const aiLocked = useStore((s) => s.aiLocked);
+  const rep = (t: { f: number; sh: number; i: number; field?: string; start?: number }) => { useStore.getState().replaceSearch([t]); };
   return (
     <>
       <span ref={listRef} hidden />
       {results.slice(0, shown).map((r) => {
         const on = r.f === here.f && r.sh === here.sh && r.i === here.i;
+        const e = files[r.f]?.sheets[r.sh]?.entries[r.i];
+        // 可以取代的欄（這個模式能改的，AI 正在處理的不行）
+        const fields = e && repOn && !aiLocked.includes(e.uid) ? replaceableFields(mode, e) : [];
+        const canRep = !!e && !!sctx && fields.some((f) => rangesIn(sctx, e, f, colText(e, f)).length > 0);
+        const hl = (field: string, text: string) => (e && sctx ? <HitText text={text} spans={rangesIn(sctx, e, field, text)} onPick={fields.includes(field) ? (start) => rep({ f: r.f, sh: r.sh, i: r.i, field, start }) : undefined} /> : text);
+        const src = e ? shownSrc(e) : r.src;
         return (
-        <button key={r.f + ':' + r.sh + ':' + r.i} data-hit={r.f + ':' + r.sh + ':' + r.i} aria-current={on || undefined} type="button" className="sr" onClick={() => leaveFile(files[r.f] ?? null, (idx) => { if (idx >= 0) select(idx, r.sh, r.i); })}
-          style={{ display: 'flex', flexDirection: 'column', gap: compact ? 2 : 4, padding: compact ? '6px 9px' : '10px 12px', textAlign: 'left', background: 'var(--card)', border: `1px solid ${on ? 'var(--accent)' : 'var(--line2)'}`, borderRadius: 8, scrollMarginTop: compact ? 44 : 92, scrollMarginBottom: 8 }}>
-          <span className="mono" style={{ fontSize: fz(compact ? 10.5 : 11), color: 'var(--mute)' }}>{r.where}</span>
-          <span style={{ fontSize: fz(compact ? 11.5 : 13), lineHeight: compact ? 1.35 : 1.5 }}>{r.src}</span>
-          <span style={{ fontSize: fz(compact ? 11 : 12.5), lineHeight: compact ? 1.35 : 1.5, color: 'var(--text2)' }}>{r.tgt}</span>
+        <div key={r.f + ':' + r.sh + ':' + r.i} style={{ position: 'relative' }}>
+        <button data-hit={r.f + ':' + r.sh + ':' + r.i} aria-current={on || undefined} type="button" className="sr" onClick={() => leaveFile(files[r.f] ?? null, (idx) => { if (idx >= 0) select(idx, r.sh, r.i); })}
+          style={{ width: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: compact ? 2 : 4, padding: compact ? '6px 9px' : '10px 12px', textAlign: 'left', background: 'var(--card)', border: `1px solid ${on ? 'var(--accent)' : 'var(--line2)'}`, borderRadius: 8, scrollMarginTop: compact ? 44 : 92, scrollMarginBottom: 8 }}>
+          <span className="mono" style={{ fontSize: fz(compact ? 10.5 : 11), color: 'var(--mute)', paddingRight: canRep ? 26 : 0 }}>{r.where}</span>
+          <span style={{ fontSize: fz(compact ? 11.5 : 13), lineHeight: compact ? 1.35 : 1.5, whiteSpace: 'pre-wrap' }}>{hl('src', src)}</span>
+          <span style={{ fontSize: fz(compact ? 11 : 12.5), lineHeight: compact ? 1.35 : 1.5, color: 'var(--text2)', whiteSpace: 'pre-wrap' }}>{e?.tgt ? hl('tgt', e.tgt) : r.tgt}</span>
         </button>
+        {canRep && (
+          <button type="button" className="ib" aria-label={tx('search.replaceEntry')} title={tx('search.replaceEntry')} onClick={() => rep({ f: r.f, sh: r.sh, i: r.i })}
+            style={{ position: 'absolute', top: compact ? 3 : 6, right: compact ? 4 : 6, width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'transparent', border: 0, borderRadius: 6, color: 'var(--accent2)' }}>
+            <IconReplace />
+          </button>
+        )}
+        </div>
         );
       })}
       {results.length > shown && <div ref={sentinel} style={{ height: 1 }} />}
       {dq && (dq === q.trim() || dq === q) && results.length === 0 && <div className="empty" style={{ padding: compact ? '20px 12px' : '24px 8px', textAlign: 'center', color: 'var(--mute)' }}>{tx('side.020', { q: dq })}</div>}
     </>
+  );
+}
+
+/** 取代的圖示：兩個相反的箭頭 */
+function IconReplace() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 8h13l-3.5-3.5" /><path d="M20 16H7l3.5 3.5" />
+    </svg>
+  );
+}
+
+/** 進階搜尋的取代框和「全部取代」（按一下變成「確認?」，再按一次才換；滑鼠移開就恢復） */
+function ReplaceRow({ results }: { results: SearchHit[] }) {
+  const text = useStore((s) => s.replaceText);
+  const repOn = useStore((s) => canReplace(s));
+  const [armed, setArmed] = useState(false);
+  if (!repOn) return null;
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+      <MultiField className="field" aria-label={tx('search.replace')} placeholder={tx('search.replace')} value={text} onChange={(ev) => useStore.getState().set({ replaceText: ev.target.value })} style={{ flexGrow: 1, minWidth: 0 }} />
+      <button type="button" className="btn" disabled={!results.length} onMouseLeave={() => setArmed(false)}
+        onClick={() => { if (!armed) { setArmed(true); return; } setArmed(false); useStore.getState().replaceSearch(results.map((r) => ({ f: r.f, sh: r.sh, i: r.i }))); }}
+        style={{ height: 36, flexShrink: 0, padding: '0 12px', borderRadius: 8, fontSize: fz(12.5), whiteSpace: 'nowrap', border: '1px solid var(--line4)',
+          background: armed ? 'rgba(217,114,94,0.2)' : 'var(--btn)', color: armed ? 'var(--errtx)' : results.length ? 'var(--text)' : 'var(--mute)' }}>
+        {armed ? tx('search.confirm') : tx('search.replaceAll')}
+      </button>
+    </div>
   );
 }
 
@@ -471,6 +522,7 @@ function SearchTab() {
             placeholder={tx('side.027')} style={{ flexGrow: 1, minWidth: 0 }} />
           <ScopeButton size={36} />
         </div>
+        {adv && <ReplaceRow results={results} />}
         {adv && <AdvOptions />}
         {dq && <div style={{ display: 'flex' }}><SearchNav results={results} dq={dq} /></div>}
       </div>
@@ -663,6 +715,9 @@ function NotesSectionInner() {
   const s = useStorePick('project', 'file', 'sheetBy', 'selBy', 'mode', 'suggClosed', 'noteClosed', 'set', 'updateEntry', 'applySuggestion', 'checkSettings', 'beginEdit', 'endEdit', 'notesH', 'userName', 'setComments');
   const { entry, fileDoc } = currentOf(s);
   const cur = entry!;
+  // 搜尋中：不能打字的備註、原備註、其他欄位標出命中搜尋的字
+  const sctx = useSearchCtx();
+  const [noteEl, setNoteEl] = useState<HTMLTextAreaElement | null>(null);
   // 雲端檔案的備註是留言對話框
   const cloud = !!fileDoc.cloud;
   // 建議翻譯框跟著內容變高：只有一行就只佔一行高，最高 4 行，再多就捲動
@@ -760,17 +815,20 @@ function NotesSectionInner() {
       {noteOpen && cloud && (
         <div style={{ position: 'relative', flex: '1 1 0', minHeight: 100 }}>
           <CommentsPanel key={cur.uid} entryKey={cur.uid} notes={cur.comments ?? []} me={s.userName.trim()}
-            srcNotes={[{ name: tx('cm.srcNote'), text: cur.noteBase ?? '' }, ...(cur.extraNotes ?? [])]}
+            srcNotes={[{ name: tx('cm.srcNote'), text: cur.noteBase ?? '' }, ...(cur.extraNotes ?? [])].map((x, k) => ({ ...x, node: sctx ? <HitText text={x.text} spans={rangesIn(sctx, cur, k === 0 ? 'note' : 'x:' + x.name, x.text)} /> : undefined }))}
             readOnly={mode === 'view'} ensureName={ensureUserName} onChange={(update) => s.setComments(cur.uid, update)} />
         </div>
       )}
       {noteOpen && !cloud && (
         <>
           <label htmlFor="verso-note" className="sr-only">{tx('side.042')}</label>
-          <textarea maxLength={MAX_CELL_CHARS} id="verso-note" value={cur.note} readOnly={mode === 'view'} onKeyDown={(ev) => sideFieldKey(ev, mode)}
+          <div style={{ position: 'relative', flex: '1 1 auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          <textarea ref={setNoteEl} maxLength={MAX_CELL_CHARS} id="verso-note" value={cur.note} readOnly={mode === 'view'} onKeyDown={(ev) => sideFieldKey(ev, mode)}
             onFocus={() => s.beginEdit()} onBlur={() => s.endEdit()}
             onChange={(ev) => mode !== 'view' && s.updateEntry({ note: ev.target.value })}
             style={{ ...area, flex: '1 1 auto', background: 'var(--bg0)', border: '1px solid var(--line4)' }} />
+          {sctx && mode === 'view' && <TextMarks target={noteEl} text={cur.note} ranges={rangesIn(sctx, cur, 'note', cur.note).map((r) => ({ ...r, kind: 'search' as const }))} />}
+          </div>
         </>
       )}
     </section>
@@ -823,3 +881,4 @@ export function SidePanel({ width }: { width: number }) {
     </aside>
   );
 }
+

@@ -11,7 +11,7 @@ import './comments.css';
 export interface CommentsPanelProps {
   entryKey: string;
   /** 唯讀的虛線區塊：原備註、設定 Google 表時另外抓的欄 */
-  srcNotes?: { name: string; text: string }[];
+  srcNotes?: { name: string; text: string; node?: React.ReactNode }[];
   notes: CommentThread[];
   me: string;
   /** 改留言：給的是「拿最新的留言算出新的」，等使用者填名字的期間同步進來的留言才不會被蓋掉 */
@@ -447,7 +447,7 @@ export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, en
 
       <div ref={mList} className="vc-list">
         {srcNotes.filter((x) => x.text.trim()).map((x) => (
-          <div key={x.name} className="vc-src"><IFile /><span><span className="vc-src-l">{x.name}</span><span className="vc-src-t">{x.text}</span></span></div>
+          <div key={x.name} className="vc-src"><IFile /><span><span className="vc-src-l">{x.name}</span><span className="vc-src-t">{x.node ?? x.text}</span></span></div>
         ))}
         {notes.length === 0 && <div className="vc-empty">{tx('cm.empty')}</div>}
         {mainItems}

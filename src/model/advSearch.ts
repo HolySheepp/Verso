@@ -56,3 +56,36 @@ export function advHit(e: Entry, q: string, o: AdvOpts): boolean {
   if (!q) return false;
   return fieldsOf(e, o).some((c) => findIn(fieldText(e, c), q, o).length > 0);
 }
+
+/** 目前的搜尋：q 是搜尋字；adv 是進階搜尋的設定（基礎搜尋是 null） */
+export interface SearchCtx { q: string; adv: AdvOpts | null }
+type Span = { start: number; end: number };
+
+/** 基礎搜尋：不分大小寫找出所有位置 */
+function basicRanges(text: string, q: string): Span[] {
+  const t = text.toLowerCase(), k = q.toLowerCase();
+  if (!k || t.length !== text.length) return [];
+  const out: Span[] = [];
+  for (let at = t.indexOf(k); at >= 0; at = t.indexOf(k, at + k.length)) out.push({ start: at, end: at + k.length });
+  return out;
+}
+
+/** 某一欄裡命中搜尋的地方（這一欄不在搜尋的欄位裡就沒有）；text 是這一欄畫面上的文字 */
+export function rangesIn(ctx: SearchCtx, e: Entry, field: string, text: string): Span[] {
+  if (!ctx.q || !text) return [];
+  if (ctx.adv) return fieldsOf(e, ctx.adv).includes(field) ? findIn(text, ctx.q, ctx.adv) : [];
+  // 基礎搜尋：# 開頭只搜 ID；其他搜原文、譯文、ID
+  if (ctx.q.startsWith('#') && ctx.q.length > 1) return field === 'id' ? basicRanges(text, ctx.q.slice(1)) : [];
+  return field === 'src' || field === 'tgt' || field === 'id' ? basicRanges(text, ctx.q) : [];
+}
+
+/** 把命中的地方換成 rep；only：只換從這個位置開始的那一處 */
+export function replaceSpans(text: string, spans: Span[], rep: string, only?: number): string {
+  let out = '', at = 0;
+  for (const sp of spans) {
+    if (only !== undefined && sp.start !== only) continue;
+    out += text.slice(at, sp.start) + rep;
+    at = sp.end;
+  }
+  return out + text.slice(at);
+}

@@ -28,3 +28,18 @@ describe('進階搜尋', () => {
     expect(advHit(e({}), 'memo', o())).toBe(true);
   });
 });
+
+describe('取代', () => {
+  it('全部、單一處、空的就是刪掉', async () => {
+    const { rangesIn, replaceSpans } = await import('./advSearch');
+    const ent = e({});
+    const ctx = { q: '好\n今', adv: o() };
+    const sp = rangesIn(ctx, ent, 'src', ent.src);
+    expect(replaceSpans(ent.src, sp, '好，今')).toBe('你好，今天天氣不錯');
+    const t = 'cat cat';
+    const sp2 = rangesIn({ q: 'cat', adv: o() }, ent, 'tgt', t);
+    expect(replaceSpans(t, sp2, 'dog', 4)).toBe('cat dog');
+    expect(replaceSpans(t, sp2, '')).toBe(' ');
+    expect(rangesIn({ q: 'cat', adv: null }, ent, 'note', 'cat')).toEqual([]);
+  });
+});

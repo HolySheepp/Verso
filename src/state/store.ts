@@ -21,7 +21,9 @@ import { tidyOnLeave } from '../model/aiNote';
 import { matchedKeys, type CustomFilter } from '../model/customFilter';
 import { EMPTY_FILTER, dropKeys, filterOn, passes, usedKeys, type Filter, type FilterSet } from '../model/filterExpr';
 export type { Filter } from '../model/filterExpr';
-import { advHit, DEFAULT_ADV, type AdvOpts } from '../model/advSearch';
+import { advHit, rangesIn, replaceSpans, DEFAULT_ADV, type AdvOpts, type SearchCtx } from '../model/advSearch';
+import { colText } from '../model/customFilter';
+import { setCell } from '../model/cells';
 import { entryFits } from '../model/cellLimit';
 import { wordEdits } from '../model/wordDiff';
 
@@ -224,6 +226,8 @@ interface State {
   advOpts: AdvOpts;
   /** 進階搜尋的條件設定收起來了 */
   advCollapsed: boolean;
+  /** 進階搜尋的取代文字（空的就是刪掉命中的字） */
+  replaceText: string;
   suggClosed: boolean;
   noteClosed: boolean;
   /** 右側欄下方「建議翻譯＋備註」整區的高度（拖上方的分隔線調整） */
@@ -493,6 +497,8 @@ interface Actions {
   /** 改目前頁簽的條目（at：改指定檔案的指定頁簽，不動選取） */
   /** force：雲端檔案也照樣增刪、搬動條目（雲端外掛自己已經改好 Google 上的列時用） */
   editSheet(fn: (entries: Entry[]) => { entries: Entry[]; keys?: string[] }, at?: { file: number; sheet: number }, force?: boolean): void;
+  /** 進階搜尋的取代：每個目標是一條（field、start 指定只換那一欄的那一處）；每個檔案算一步復原。回傳換了幾條 */
+  replaceSearch(targets: ReplaceTarget[]): number;
   undoSheet(): void;
   /** 清空條目欄的復原／重做紀錄（不儲存、恢復暫存、換存檔資料夾時，舊紀錄已經對不上） */
   clearUndo(): void;
@@ -656,7 +662,33 @@ export const DEFAULT_COL_WIDTHS = [9, 12, 39.5, 39.5];
 /** 畫面上顯示的原文：有暫存的新原文時就是新原文（字典命中、檢查、搜尋都用這個） */
 export const shownSrc = (e: Entry) => e.upd?.src ?? e.src;
 
-/** 搜尋：原文、譯文、ID；打「#」開頭（例如 #1130）只找 ID */
+/** 取代用的目標：第幾個檔案、頁簽、條目；field、start 指定只換某一欄的某一處 */
+export interface ReplaceTarget { f: number; sh: number; i: number; field?: string; start?: number }
+/** 搜尋結果看得到嗎（搜尋分頁開著，或綜合分頁的搜尋區塊沒收起） */
+export const searchVisible = (s: Pick<State, 'side' | 'general' | 'hideSide'>) => (s.side === 'search' || (s.side === 'general' && !s.general.closed.includes('search'))) && !s.hideSide;
+/** 目前的搜尋（看不到搜尋結果、沒打字時是 null）：條目欄、工作欄用它畫命中的字 */
+export function searchCtxOf(s: Pick<State, 'side' | 'general' | 'hideSide' | 'searchAdv' | 'searchQuery' | 'advOpts'>): SearchCtx | null {
+  const q = searchText(s);
+  if (!q || !searchVisible(s)) return null;
+  return { q, adv: advOn(s) ? s.advOpts : null };
+}
+/** 可以取代嗎：進階搜尋、不是唯讀模式 */
+export const canReplace = (s: Pick<State, 'searchAdv' | 'side' | 'hideSide' | 'mode'>) => advOn(s) && s.mode !== 'view';
+/** 這個模式可以改哪些欄（取代只換這些欄）：原文、ID、發話者只有原文修正模式；譯文是翻譯、驗證模式；備註是唯讀以外（雲端的留言不算） */
+export function replaceableFields(mode: Mode, e: Entry): string[] {
+  if (mode === 'view') return [];
+  const note = e.comments ? [] : ['note'];
+  return mode === 'source' ? ['id', 'speaker', 'src', ...note] : mode === 'translate' || mode === 'verify' ? ['tgt', ...note] : note;
+}
+/** 改一欄 */
+function setField(e: Entry, field: string, v: string): Entry {
+  if (field === 'id') return setCell(e, 0, v);
+  if (field === 'speaker') return setCell(e, 1, v);
+  if (field === 'src') return setCell(e, 2, v);
+  if (field === 'tgt') return { ...setCell(e, 3, v), pending: false };
+  if (field === 'note') return { ...e, note: v };
+  return e;
+}
 /** 現在用進階搜尋嗎（搜尋分頁開著、切到進階） */
 export const advOn = (s: Pick<State, 'searchAdv' | 'side' | 'hideSide'>) => s.searchAdv && s.side === 'search' && !s.hideSide;
 /** 進階搜尋時，有篩選就只搜目前檔案裡通過篩選的條目 */
@@ -670,6 +702,7 @@ export function searchTester(s: Pick<State, 'searchAdv' | 'side' | 'hideSide' | 
   if (advOn(s)) { const o = s.advOpts; return (e) => advHit(e, q, o); }
   return (e) => searchHit(e, q);
 }
+/** 搜尋：原文、譯文、ID；打「#」開頭（例如 #1130）只找 ID */
 export const searchHit = (e: Entry, q: string) => {
   if (!q) return false;
   const lq = q.toLowerCase();
@@ -1138,6 +1171,7 @@ export const useStore = create<Store>((set, get) => {
     searchAdv: false,
     advOpts: DEFAULT_ADV,
     advCollapsed: false,
+    replaceText: '',
     suggClosed: false,
     noteClosed: false,
     notesH: 300,
@@ -1295,6 +1329,62 @@ export const useStore = create<Store>((set, get) => {
         const first = minOf(r.keys.map((k) => parseKey(k).i));
         set({ cellSel: { keys: r.keys, anchor: parseKey(r.keys[0]) }, selBy: { ...get().selBy, [selKey(s.file, sheetIdx)]: first } });
       }
+    },
+
+    replaceSearch(targets) {
+      const s = get();
+      const p = s.project;
+      const ctx = searchCtxOf(s);
+      if (!p || !ctx || !canReplace(s)) return 0;
+      const locked = new Set(s.aiLocked);
+      // 照檔案、頁簽分組
+      const by = new Map<number, Map<number, ReplaceTarget[]>>();
+      for (const t of targets) {
+        const m = by.get(t.f) ?? new Map<number, ReplaceTarget[]>();
+        m.set(t.sh, [...(m.get(t.sh) ?? []), t]);
+        by.set(t.f, m);
+      }
+      let n = 0, tooLong = false;
+      for (const [fi, sheets] of by) {
+        const f = get().project!.files[fi];
+        if (!f) continue;
+        let changed = false;
+        const nextSheets = f.sheets.map((sh, si) => {
+          const ts = sheets.get(si);
+          if (!ts) return sh;
+          const want = new Map<number, ReplaceTarget[]>();
+          ts.forEach((t) => want.set(t.i, [...(want.get(t.i) ?? []), t]));
+          let any = false;
+          const entries = sh.entries.map((e, i) => {
+            const tl = want.get(i);
+            if (!tl || locked.has(e.uid)) return e;
+            let x = e;
+            for (const field of replaceableFields(s.mode, e)) {
+              const picks = tl.filter((t) => !t.field || t.field === field);
+              if (!picks.length) continue;
+              const text = colText(x, field);
+              const spans = rangesIn(ctx, x, field, text);
+              if (!spans.length) continue;
+              const only = picks.every((t) => t.start !== undefined) ? new Set(picks.map((t) => t.start)) : null;
+              const use = only ? spans.filter((sp) => only.has(sp.start)) : spans;
+              if (!use.length) continue;
+              x = setField(x, field, replaceSpans(text, use, s.replaceText));
+            }
+            if (x === e) return e;
+            if (!entryFits(x)) { tooLong = true; return e; }
+            any = true; n++;
+            return x;
+          });
+          if (!any) return sh;
+          changed = true;
+          return { ...sh, entries };
+        });
+        if (!changed) continue;
+        pushSnap({ file: fi, id: docId(f), doc: f, sheet: fi === s.file ? currentOf(s).sheetIdx : 0, keys: [] });
+        replaceFile(fi, { ...f, sheets: nextSheets });
+      }
+      if (tooLong) showToast(tx('work.tooLong'));
+      return n;
     },
 
     aiPatch(fid, sheet, uid, fn) {

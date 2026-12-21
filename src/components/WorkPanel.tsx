@@ -6,6 +6,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Splitter } from './Splitter';
 import { FinishLine } from './FinishLine';
 import { TextMarks, type MarkRange } from './TextMarks';
+import { useSearchCtx } from '../state/useSearchCtx';
+import { rangesIn } from '../model/advSearch';
 import { useCurrentHits } from '../state/dictHits';
 import { locateIssues } from '../model/checks';
 import { effectiveStd } from '../model/length';
@@ -156,6 +158,9 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
     // 標籤：編號從 TAG_REF 開始（跟命中詞分開）
     ...tags.map((t, k) => ({ start: t.start, end: t.end, kind: 'hit' as const, ref: (TAG_REF + k) * 1000, on: !!hotTag && srcKeys[k] === hotTag })),
   ], [hits, tags, hover?.hit, hover?.span, chainView, hotTag, srcKeys]);
+  // 搜尋中：不能打字的框標出命中搜尋的字（字典、修改、參數的底線先不畫）；可以打字的框不標
+  const sctx = useSearchCtx();
+  const searchMarks = (field: string, text: string): MarkRange[] => (sctx ? rangesIn(sctx, cur, field, text).map((r) => ({ ...r, kind: 'search' as const })) : []);
   const total = sheet.entries.length;
   const mode = s.mode;
   const customs = project.customMarks;
@@ -756,7 +761,9 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
               borderRadius: 8, fontSize: 'var(--fs-src)', fontFamily: 'var(--font-src)', lineHeight: 1.6, color: 'var(--text)',
             }} />
             {/* 命中字典的詞標色 */}
-            <TextMarks target={srcEl} text={showNewSrc ? newSrc! : srcShown} ranges={showNewSrc ? srcDiffRanges : newSrc !== undefined ? [] : [...hitRanges, ...pickMark('src', srcShown)]} />
+            <TextMarks target={srcEl} text={showNewSrc ? newSrc! : srcShown} ranges={sctx
+              ? [...(!srcEditable || showNewSrc ? searchMarks('src', showNewSrc ? newSrc! : srcShown) : []), ...pickMark('src', srcShown)]
+              : showNewSrc ? srcDiffRanges : newSrc !== undefined ? [] : [...hitRanges, ...pickMark('src', srcShown)]} />
             {srcButtons > 0 && (
               <div role="toolbar" aria-label={tx('work.025')} aria-orientation="vertical" style={{ position: 'absolute', right: 6, top: 6, display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {newSrc !== undefined && <button type="button" className="hb tip" data-tip={tx('work.026')} aria-label={tx('work.026')} aria-pressed={srcPeek}
@@ -822,7 +829,9 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
               }} />
             {/* QA 問題的位置標色 */}
             {/* 條目串的輸入框是拿掉數字的寫法：問題的位置對不上，只標參數標籤 */}
-            {!tgtHist && <TextMarks target={tgtEl} text={tgtShown} ranges={[...(showEdits ? tgtEditRanges : chainView ? [] : issueRanges), ...tagMarks(tgtTags, tgtKeys), ...pickMark('tgt', tgtShown)]} />}
+            {!tgtHist && <TextMarks target={tgtEl} text={tgtShown} ranges={sctx
+              ? [...(!tgtEditable && !chainView ? searchMarks('tgt', tgtShown) : []), ...(showEdits || chainView ? [] : issueRanges), ...pickMark('tgt', tgtShown)]
+              : [...(showEdits ? tgtEditRanges : chainView ? [] : issueRanges), ...tagMarks(tgtTags, tgtKeys), ...pickMark('tgt', tgtShown)]} />}
             {s.finishLine && !tgtHist && <FinishLine target={tgtEl} text={cur.tgt} std={effectiveStd(cur.lengthStd, currentFileStd(s))} />}
             {!verify && histUI}
           </div>
@@ -858,7 +867,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
                     color: verify ? 'var(--texthi)' : 'var(--textsoft)',
                     fontSize: 'var(--fs-tgt)', fontFamily: 'var(--font-tgt)', lineHeight: 1.6,
                   }} />
-                {!modHist && <TextMarks target={modEl} text={modText} ranges={[...modRanges, ...issueRanges, ...tagMarks(modTags, modKeys), ...pickMark('mod', modText)]} />}
+                {!modHist && <TextMarks target={modEl} text={modText} ranges={sctx ? [...issueRanges, ...pickMark('mod', modText)] : [...modRanges, ...issueRanges, ...tagMarks(modTags, modKeys), ...pickMark('mod', modText)]} />}
                 {s.finishLine && !modHist && <FinishLine target={modEl} text={modText} std={effectiveStd(cur.lengthStd, currentFileStd(s))} />}
                 {verify && histUI}
               </div>
