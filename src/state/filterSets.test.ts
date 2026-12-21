@@ -40,3 +40,14 @@ describe('篩選器、自訂條件整個檔案共用', () => {
     expect(currentFilterSets(s)).toEqual([]);
   });
 });
+
+describe('公開篩選器清單', () => {
+  it('同樣的資料給同一個陣列（不會一直重畫）', async () => {
+    const { currentFilterSets } = await import('./store');
+    const doc = { fid: 'c1', name: 'A', project: 'P', cloud: { sid: 'x' }, filterSets: [{ id: 'a', name: 'A', expr: { nodes: [], joins: [] } }], sheets: [{ name: 'S', entries: [] }] };
+    useStore.setState({ project: { files: [doc as never], customMarks: [], nextMarkId: 1, glossary: [], dicts: [], projects: ['P'], refs: [] }, file: 0, sheetBy: {}, selBy: {}, localFilterSets: {} });
+    const a = currentFilterSets(useStore.getState()), b = currentFilterSets(useStore.getState());
+    expect(a).toBe(b);
+    expect(a[0].pub).toBe(true);
+  });
+});

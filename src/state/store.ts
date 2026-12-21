@@ -55,10 +55,24 @@ export const fileKeyOf = (f: FileDoc) => f.fid ?? f.project + '/' + f.name;
 /** 目前檔案存起來的篩選器（公開的記在資料表，本機的記在自己的電腦），照建立的順序 */
 export function currentFilterSets(s: Pick<State, 'project' | 'file' | 'sheetBy' | 'selBy' | 'localFilterSets'>): FilterSet[] {
   const { fileDoc } = currentOf(s);
-  const mine = s.localFilterSets[fileKeyOf(fileDoc)] ?? [];
+  const mine = s.localFilterSets[fileKeyOf(fileDoc)] ?? NO_SETS;
   const pub = fileDoc.cloud ? fileDoc.filterSets ?? [] : [];
   if (!pub.length) return mine;
-  return [...pub.map((x) => ({ ...x, pub: true })), ...mine.filter((x) => !pub.some((y) => y.id === x.id))].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // 同樣的兩份清單給同一個結果（畫面用 useShallow 比對，每次新物件會一直重畫）
+  const hit = setsMemo.get(pub);
+  if (hit && hit.mine === mine) return hit.out;
+  const out = [...pub.map((x) => pubMark(x)), ...mine.filter((x) => !pub.some((y) => y.id === x.id))].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  setsMemo.set(pub, { mine, out });
+  return out;
+}
+const NO_SETS: FilterSet[] = [];
+const setsMemo = new WeakMap<FilterSet[], { mine: FilterSet[]; out: FilterSet[] }>();
+const pubMarked = new WeakMap<FilterSet, FilterSet>();
+/** 公開的篩選器加上 pub（同一個物件給同一個結果） */
+function pubMark(x: FilterSet): FilterSet {
+  let y = pubMarked.get(x);
+  if (!y) { y = { ...x, pub: true }; pubMarked.set(x, y); }
+  return y;
 }
 /** 篩選「有備註」（條目左邊的單個對話氣泡）：雲端檔案看原本的備註、另外抓的欄，本機檔案看備註有沒有字 */
 export const hasNote = (e: Entry) => (e.comments ? !!e.noteBase?.trim() || !!e.extraNotes?.some((x) => x.text.trim()) : !!e.note.trim());
