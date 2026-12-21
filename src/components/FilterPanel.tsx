@@ -1,5 +1,6 @@
 // 條目欄的篩選：一個圖標，點開是篩選面板。每個條件點一下輪流「不選 → 勾選 → 排除」；
 // 符合任一勾選的就顯示，符合任一排除的一定不顯示，都沒勾時顯示全部（只拿掉排除的）。
+import { MultiField } from './MultiField';
 import { useEffect, useRef, useState } from 'react';
 import { tx } from '../i18n';
 import { fz } from '../model/fonts';
@@ -85,7 +86,7 @@ function CustomForm({ init, cols, onDone }: { init: CustomFilter | null; cols: {
       <Select value={col} options={cols} onChange={setCol} ariaLabel={tx('list.cfCol')} style={{ width: 110, height: 30 }} />
       <Select value={op} options={FILTER_OPS.map((o) => ({ value: o, label: tx(('list.op.' + o) as 'list.op.blank') }))} onChange={(v) => setOp(v as FilterOp)} ariaLabel={tx('list.cfOp')} style={{ width: 110, height: 30 }} />
       <span style={{ flexBasis: '100%', height: 0 }} />
-      <input className="field" aria-label={tx('list.cfValue')} placeholder={tx('list.cfValue')} value={op === 'blank' ? '' : value} disabled={op === 'blank'} onChange={(e) => setValue(e.target.value)} style={{ flexGrow: 1, minWidth: 0, height: 30 }} />
+      <MultiField className="field" aria-label={tx('list.cfValue')} placeholder={tx('list.cfValue')} value={op === 'blank' ? '' : value} disabled={op === 'blank'} onChange={(e) => setValue(e.target.value)} style={{ flexGrow: 1, minWidth: 0, height: 30 }} />
       <button type="submit" className="ib" disabled={!ok} aria-label={tx('list.cfOk')} title={tx('list.cfOk')} style={{ ...ib, color: ok ? 'var(--accent2)' : 'var(--mute)' }}><IconCheck size={13} sw={2.4} /></button>
       <button type="button" className="ib" aria-label={tx('list.cfCancel')} title={tx('list.cfCancel')} onClick={() => onDone(null)} style={ib}><IconWinClose size={10} sw={1.6} /></button>
     </form>

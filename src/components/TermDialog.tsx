@@ -1,3 +1,4 @@
+import { MultiField } from './MultiField';
 import { tx } from '../i18n';
 import { MAX_CELL_CHARS, fitsCell } from '../model/names';
 import { useState } from 'react';
@@ -50,11 +51,11 @@ function TermForm({ init }: { init: TermDraft }) {
           <div style={two}>
             <div style={col}>
               <label htmlFor="verso-g-term" style={labelS}>{tx('term.004')}</label>
-              <input id="verso-g-term" type="text" className="field" maxLength={MAX_CELL_CHARS} value={d.term} onChange={(e) => patch({ term: e.target.value })} placeholder={tx('term.005')} />
+              <MultiField id="verso-g-term" className="field" maxLength={MAX_CELL_CHARS} value={d.term} onChange={(e) => patch({ term: e.target.value })} placeholder={tx('term.005')} />
             </div>
             <div style={col}>
               <label htmlFor="verso-g-en" style={labelS}>{tx('term.006')}</label>
-              <input id="verso-g-en" type="text" className="field" maxLength={MAX_CELL_CHARS} value={d.en} onChange={(e) => patch({ en: e.target.value })} placeholder={tx('term.007')} />
+              <MultiField id="verso-g-en" className="field" maxLength={MAX_CELL_CHARS} value={d.en} onChange={(e) => patch({ en: e.target.value })} placeholder={tx('term.007')} />
             </div>
           </div>
           <div style={col}>

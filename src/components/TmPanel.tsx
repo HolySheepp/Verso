@@ -1,4 +1,5 @@
 // 翻譯記憶的畫面：記憶卡片、目前條目的比對結果、記憶分頁（全部記憶、管理、匯入匯出、一致性）
+import { MultiField } from './MultiField';
 import { tx } from '../i18n';
 import { Loading } from './Loading';
 import { useContext } from 'react';
@@ -289,7 +290,7 @@ export function TmTab() {
       <div style={{ display: 'flex', gap: 6 }}>
         <div style={{ position: 'relative', flexGrow: 1, minWidth: 0 }}>
           <IconSearch size={14} stroke="var(--mute)" style={{ position: 'absolute', left: 11, top: 11, pointerEvents: 'none' }} />
-          <input type="search" className="field" aria-label={tx('tm.search')} value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder={tx('tm.search')} style={{ width: '100%', padding: '0 12px 0 32px' }} />
+          <MultiField className="field" aria-label={tx('tm.search')} value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder={tx('tm.search')} style={{ width: '100%', padding: '0 12px 0 32px' }} />
         </div>
         <button type="button" className="ib" style={{ ...toolBtn, color: filters ? 'var(--accent2)' : 'var(--text2)' }} aria-pressed={filters} aria-label={tx('tm.filter')} title={tx('tm.filter')} onClick={() => setFilters(!filters)}><IconList size={15} /></button>
         <button type="button" className="ib" style={toolBtn} aria-label={tx('tm.manage')} title={tx('tm.manage')} onClick={() => open('manage')}><IconGear size={15} /></button>
@@ -327,7 +328,7 @@ export function TmBlock() {
   const list = useMemo(() => (dq.trim() ? filterRows(rows.values(), { ...NO_FILTER, q: dq }, on) : []), [rows, dq, on]);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <input type="search" className="field" aria-label={tx('tm.search')} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx('tm.search')} style={{ height: 30 }} />
+      <MultiField className="field" aria-label={tx('tm.search')} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx('tm.search')} style={{ height: 30 }} />
       {dq.trim() ? <RowList rows={list} empty={tx('side.020', { q: dq })} /> : <TmMatches />}
     </div>
   );
@@ -410,7 +411,7 @@ function ManageDialog() {
           ))}
         </div>
       )}
-      <input type="search" className="field" aria-label={tx('tm.search')} value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder={tx('tm.search')} />
+      <MultiField className="field" aria-label={tx('tm.search')} value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder={tx('tm.search')} />
       <FilterBar f={f} set={setF} projects={all} people={people} hideProject />
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ ...smallText, flexGrow: 1 }}>{tx('tm.count', { n: list.length })}{picked.size ? ' · ' + tx('tm.picked', { n: picked.size }) : ''}</span>

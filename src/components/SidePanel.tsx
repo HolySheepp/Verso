@@ -1,3 +1,4 @@
+import { MultiField } from './MultiField';
 import { useScrollTabs } from './ScrollTabs';
 import { takePicks } from '../state/textPicks';
 import { tx } from '../i18n';
@@ -156,7 +157,7 @@ function DictTab() {
       <div style={{ ...stickyTab, flexDirection: 'row', gap: 6 }}>
         <div style={{ position: 'relative', flexGrow: 1, minWidth: 0 }}>
           <IconSearch size={14} stroke="var(--mute)" style={{ position: 'absolute', left: 11, top: 11, pointerEvents: 'none' }} />
-          <input id="verso-dict" type="search" className="field" value={dq} onChange={(ev) => set({ dictQuery: ev.target.value })}
+          <MultiField id="verso-dict" className="field" value={dq} onChange={(ev) => set({ dictQuery: ev.target.value })}
             placeholder={tx('side.013')} style={{ width: '100%', padding: '0 12px 0 32px' }} />
         </div>
         <button type="button" className="ib" aria-label={tx('side.014')} title={tx('side.014')}
@@ -441,7 +442,7 @@ function SearchTab() {
       <div style={stickyTab}>
         <label htmlFor="verso-search" className="sr-only">{tx('side.027')}</label>
         <div style={{ display: 'flex', gap: 6 }}>
-          <input id="verso-search" type="search" className="field" value={q} onChange={(ev) => set({ searchQuery: ev.target.value })} onKeyDown={searchKey}
+          <MultiField id="verso-search" className="field" value={q} onChange={(ev) => set({ searchQuery: ev.target.value })} onKeyDown={searchKey}
             placeholder={tx('side.027')} style={{ flexGrow: 1, minWidth: 0 }} />
           <ScopeButton size={36} />
         </div>
@@ -470,7 +471,7 @@ function DictBlock() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={stickyBlock}>
-        <input type="search" className="field" aria-label={tx('side.012')} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx('side.013')} style={{ height: 30, flexGrow: 1, minWidth: 0 }} />
+        <MultiField className="field" aria-label={tx('side.012')} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx('side.013')} style={{ height: 30, flexGrow: 1, minWidth: 0 }} />
       </div>
       {dq ? results.map((g) => <TermCard key={g.id} g={g} />) : matches.map(({ g, alt }) => <TermCard key={g.id} g={g} altKey={alt} />)}
       {(dq ? results.length === 0 : matches.length === 0) && <div className="empty" style={{ padding: '20px 12px' }}>{dq ? tx('side.020', { q: dq }) : tx('side.023')}</div>}
@@ -485,7 +486,7 @@ function SearchBlock() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={stickyBlock}>
-        <input type="search" className="field" aria-label={tx('side.027')} value={q} onChange={(e) => set({ searchQuery: e.target.value })} onKeyDown={searchKey}
+        <MultiField className="field" aria-label={tx('side.027')} value={q} onChange={(e) => set({ searchQuery: e.target.value })} onKeyDown={searchKey}
           placeholder={tx('side.027')} style={{ height: 30, flexGrow: 1, minWidth: 0 }} />
         <ScopeButton size={30} />
       </div>
