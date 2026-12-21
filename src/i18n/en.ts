@@ -979,6 +979,8 @@ export const EN: Partial<Record<TextKey, string>> = {
   'search.pos.start': 'Start',
   'search.pos.mid': 'Middle',
   'search.pos.end': 'End',
+  'search.replaceOn': 'Enable replace',
+  'search.scope': 'Scope',
   'search.replace': 'Replace with',
   'search.replaceAll': 'Replace All',
   'search.confirm': 'Confirm?',

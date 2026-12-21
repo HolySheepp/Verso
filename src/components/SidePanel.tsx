@@ -12,7 +12,7 @@ import { HitText } from './HitText';
 import { TextMarks } from './TextMarks';
 import { useSearchCtx } from '../state/useSearchCtx';
 import { AdvOptions, SearchModeSwitch } from './AdvSearch';
-import { FunnelIcon } from './FilterPanel';
+import { FunnelIcon, StateBox } from './FilterPanel';
 import { currentOf, hitSrc, skillHits, shownSrc, currentProjectOf, dictEnabledIn, overrideKey, searchHit, useStore, useStorePick, type SideTab, currentFileStd, isShown, dictDefaultOn, ensureUserName } from '../state/store';
 import { CommentsPanel } from './comments/CommentsPanel';
 import { CompactCtx, compactCard, shrink } from './compact';
@@ -300,7 +300,7 @@ function useSearch() {
  * 跳到上一筆／下一筆符合的條目：照目前條目的實際位置（檔案、頁簽、列順序）找前後最近的一筆，
  * 到頭了從另一頭接著找
  */
-function jumpSearch(dir: 1 | -1) {
+export function jumpSearch(dir: 1 | -1) {
   const s = useStore.getState();
   const q = searchText(s);
   if (!q || !s.project) return;
@@ -324,12 +324,11 @@ function jumpSearch(dir: 1 | -1) {
 /** 跳到上一筆／下一筆之後通知搜尋結果清單捲到那一筆 */
 const SEARCH_JUMP = 'verso-search-jump';
 
-/** 搜尋框按 Enter 跳下一筆，Shift＋Enter 跳上一筆 */
+/** 搜尋框：Ctrl＋↓ 跳下一筆，Ctrl＋↑ 跳上一筆（全域的在 FindKeys）；Enter 不做事 */
 const searchKey = (ev: React.KeyboardEvent) => {
-  if (ev.key !== 'Enter' || ev.nativeEvent.isComposing) return;
+  if (ev.key !== 'Enter' || ev.nativeEvent.isComposing || ev.ctrlKey) return;
   ev.preventDefault();
   ev.stopPropagation();
-  jumpSearch(ev.shiftKey ? -1 : 1);
 };
 
 /** 上一筆（∧）、下一筆（∨）的圖示 */
@@ -352,8 +351,8 @@ function SearchNav({ results, dq }: { results: SearchHit[]; dq: string }) {
   return (
     <span style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
       <span role="status" className="mono" style={{ fontSize: fz(11.5), color: 'var(--mute)', marginRight: 4 }}>{k >= 0 ? `${k + 1}/${n}` : n}</span>
-      <button type="button" className="ib" aria-label={tx('side.searchPrev')} title={tx('side.searchPrev') + ' (Shift+Enter)'} disabled={!n} onClick={() => jumpSearch(-1)} style={btn}><NavChevron up /></button>
-      <button type="button" className="ib" aria-label={tx('side.searchNext')} title={tx('side.searchNext') + ' (Enter)'} disabled={!n} onClick={() => jumpSearch(1)} style={btn}><NavChevron /></button>
+      <button type="button" className="ib" aria-label={tx('side.searchPrev')} title={tx('side.searchPrev') + ' (Ctrl+↑)'} disabled={!n} onClick={() => jumpSearch(-1)} style={btn}><NavChevron up /></button>
+      <button type="button" className="ib" aria-label={tx('side.searchNext')} title={tx('side.searchNext') + ' (Ctrl+↓)'} disabled={!n} onClick={() => jumpSearch(1)} style={btn}><NavChevron /></button>
     </span>
   );
 }
@@ -487,16 +486,24 @@ function IconReplace() {
 /** 進階搜尋的取代框和「全部取代」（按一下變成「確認?」，再按一次才換；滑鼠移開就恢復） */
 function ReplaceRow({ results }: { results: SearchHit[] }) {
   const text = useStore((s) => s.replaceText);
+  const on = useStore((s) => s.replaceOn);
+  const view = useStore((s) => s.mode === 'view');
   const repOn = useStore((s) => canReplace(s));
   const [armed, setArmed] = useState(false);
-  if (!repOn) return null;
+  if (view) return null;
+  const ok = repOn && results.length > 0;
   return (
     <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-      <MultiField className="field" aria-label={tx('search.replace')} placeholder={tx('search.replace')} value={text} onChange={(ev) => useStore.getState().set({ replaceText: ev.target.value })} style={{ flexGrow: 1, minWidth: 0 }} />
-      <button type="button" className="btn" disabled={!results.length} onMouseLeave={() => setArmed(false)}
+      <button type="button" role="checkbox" aria-checked={on} aria-label={tx('search.replaceOn')} title={tx('search.replaceOn')} className="ib"
+        onClick={() => useStore.getState().set({ replaceOn: !on })}
+        style={{ width: 24, height: 36, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'transparent', border: 0 }}>
+        <StateBox v={on ? 1 : undefined} />
+      </button>
+      <MultiField className="field" aria-label={tx('search.replace')} placeholder={tx('search.replace')} value={text} disabled={!on} onChange={(ev) => useStore.getState().set({ replaceText: ev.target.value })} style={{ flexGrow: 1, minWidth: 0, opacity: on ? 1 : 0.5 }} />
+      <button type="button" className="btn" disabled={!ok} onMouseLeave={() => setArmed(false)}
         onClick={() => { if (!armed) { setArmed(true); return; } setArmed(false); useStore.getState().replaceSearch(results.map((r) => ({ f: r.f, sh: r.sh, i: r.i }))); }}
         style={{ height: 36, flexShrink: 0, padding: '0 12px', borderRadius: 8, fontSize: fz(12.5), whiteSpace: 'nowrap', border: '1px solid var(--line4)',
-          background: armed ? 'rgba(217,114,94,0.2)' : 'var(--btn)', color: armed ? 'var(--errtx)' : results.length ? 'var(--text)' : 'var(--mute)' }}>
+          background: armed ? 'rgba(217,114,94,0.2)' : 'var(--btn)', color: armed ? 'var(--errtx)' : ok ? 'var(--text)' : 'var(--mute)', opacity: ok ? 1 : 0.6 }}>
         {armed ? tx('search.confirm') : tx('search.replaceAll')}
       </button>
     </div>
@@ -520,7 +527,7 @@ function SearchTab() {
         <div style={{ display: 'flex', gap: 6 }}>
           <MultiField id="verso-search" className="field" value={q} onChange={(ev) => set({ searchQuery: ev.target.value })} onKeyDown={searchKey}
             placeholder={tx('side.027')} style={{ flexGrow: 1, minWidth: 0 }} />
-          <ScopeButton size={36} />
+          {!adv && <ScopeButton size={36} />}
         </div>
         {adv && <ReplaceRow results={results} />}
         {adv && <AdvOptions />}

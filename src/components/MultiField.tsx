@@ -1,5 +1,5 @@
 // 可以換行的單行輸入框（搜尋框、篩選條件內容、字典詞條等）：
-// - Alt+Enter 換行，貼上的文字保留換行；只按 Enter 不換行（照原本的用途，例如送出、跳下一筆）
+// - Ctrl+Enter 換行，貼上的文字保留換行；只按 Enter 不換行（照原本的用途，例如送出、跳下一筆）
 // - 高度隨內容長高，最多三行，再多就捲動
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 
@@ -31,8 +31,8 @@ export const MultiField = forwardRef<HTMLTextAreaElement, Props>(function MultiF
     <textarea ref={el} rows={1} value={value} {...rest}
       onKeyDown={(e) => {
         onKeyDown?.(e);
-        if (e.key !== 'Enter' || e.defaultPrevented && !e.altKey) return;
-        if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.key !== 'Enter' || e.defaultPrevented && !e.ctrlKey) return;
+        if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
           e.preventDefault();
           if (!document.execCommand('insertText', false, '\n')) {
             const t = e.currentTarget, a = t.selectionStart, b = t.selectionEnd;

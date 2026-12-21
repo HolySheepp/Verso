@@ -8,7 +8,7 @@ const e = (i: number, src: string, tgt: string): Entry => ({ uid: 'u' + i, id: S
 function setup(mode: 'translate' | 'source' | 'view') {
   const doc: FileDoc = { fid: 'f1', name: 'A', project: 'P', sheets: [{ name: 'S', entries: [e(0, '你好\n今天', 'cat cat'), e(1, 'cat', 'dog')] }] };
   useStore.setState({ cloudMode: false, mode, project: { files: [doc], customMarks: [], nextMarkId: 1, glossary: [], dicts: [], projects: ['P'], refs: [] }, file: 0, sheetBy: {}, selBy: { '0:0': 0 },
-    side: 'search', hideSide: false, searchAdv: true, advOpts: DEFAULT_ADV, searchQuery: 'cat', replaceText: 'fox', aiLocked: [] });
+    side: 'search', hideSide: false, searchAdv: true, advOpts: DEFAULT_ADV, searchQuery: 'cat', replaceText: 'fox', replaceOn: true, aiLocked: [] });
 }
 const ents = () => useStore.getState().project!.files[0].sheets[0].entries;
 

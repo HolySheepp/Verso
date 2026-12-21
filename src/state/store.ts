@@ -228,6 +228,8 @@ interface State {
   advCollapsed: boolean;
   /** 進階搜尋的取代文字（空的就是刪掉命中的字） */
   replaceText: string;
+  /** 取代框前的勾選框：打勾才會取代 */
+  replaceOn: boolean;
   suggClosed: boolean;
   noteClosed: boolean;
   /** 右側欄下方「建議翻譯＋備註」整區的高度（拖上方的分隔線調整） */
@@ -673,7 +675,7 @@ export function searchCtxOf(s: Pick<State, 'side' | 'general' | 'hideSide' | 'se
   return { q, adv: advOn(s) ? s.advOpts : null };
 }
 /** 可以取代嗎：進階搜尋、不是唯讀模式 */
-export const canReplace = (s: Pick<State, 'searchAdv' | 'side' | 'hideSide' | 'mode'>) => advOn(s) && s.mode !== 'view';
+export const canReplace = (s: Pick<State, 'searchAdv' | 'side' | 'hideSide' | 'mode' | 'replaceOn'>) => advOn(s) && s.mode !== 'view' && s.replaceOn;
 /** 這個模式可以改哪些欄（取代只換這些欄）：原文、ID、發話者只有原文修正模式；譯文是翻譯、驗證模式；備註是唯讀以外（雲端的留言不算） */
 export function replaceableFields(mode: Mode, e: Entry): string[] {
   if (mode === 'view') return [];
@@ -1172,6 +1174,7 @@ export const useStore = create<Store>((set, get) => {
     advOpts: DEFAULT_ADV,
     advCollapsed: false,
     replaceText: '',
+    replaceOn: false,
     suggClosed: false,
     noteClosed: false,
     notesH: 300,

@@ -5,7 +5,8 @@ import { tx } from '../i18n';
 import { fz } from '../model/fonts';
 import { COLS } from '../model/paste';
 import { BASE_FIELDS, type AdvOpts, type SearchPos } from '../model/advSearch';
-import { currentOf, useStore } from '../state/store';
+import { currentOf, searchScopeOf, useStore } from '../state/store';
+import { Select } from './Select';
 import { StateBox } from './FilterPanel';
 import { IconChevD } from './icons';
 
@@ -22,7 +23,7 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
 }
 
 /** 勾選框 */
-function Check({ on, label, onChange }: { on: boolean; label: string; onChange(v: boolean): void }) {
+export function Check({ on, label, onChange }: { on: boolean; label: string; onChange(v: boolean): void }) {
   return (
     <button type="button" role="checkbox" aria-checked={on} className="dd" onClick={() => onChange(!on)}
       style={{ height: 26, display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px', border: 0, borderRadius: 6, background: 'transparent', color: 'var(--text)', fontSize: fz(12), whiteSpace: 'nowrap' }}>
@@ -81,6 +82,16 @@ function FieldPicker({ o, put }: { o: AdvOpts; put(p: Partial<AdvOpts>): void })
 }
 
 /** 進階搜尋的條件設定（可以收起） */
+const SCOPES = ['sheet', 'file', 'project', 'all'] as const;
+/** 進階搜尋的範圍：下拉選單（有篩選時固定是篩選器） */
+function ScopeSelect() {
+  const scope = useStore((s) => s.searchScope);
+  const locked = useStore((s) => searchScopeOf(s) === 'filter');
+  const opts = locked ? [{ value: 'filter', label: tx('side.scope.filter') }] : SCOPES.map((v) => ({ value: v, label: tx(('side.scope.' + v) as 'side.scope.sheet') }));
+  return <Select value={locked ? 'filter' : scope} options={opts} disabled={locked} ariaLabel={tx('search.scope')}
+    onChange={(v) => useStore.getState().set({ searchScope: v as (typeof SCOPES)[number] })} style={{ width: 140, height: 28 }} />;
+}
+
 export function AdvOptions() {
   const o = useStore((s) => s.advOpts);
   const collapsed = useStore((s) => s.advCollapsed);
@@ -95,6 +106,10 @@ export function AdvOptions() {
       </button>
       {!collapsed && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '2px 0 4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={lab}>{tx('search.scope')}</span>
+            <ScopeSelect />
+          </div>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
             <span style={{ ...lab, lineHeight: '28px' }}>{tx('search.fields')}</span>
             <FieldPicker o={o} put={put} />

@@ -272,7 +272,7 @@ const EntryRow = memo(function EntryRow({ e, i, aiLock, k, m, issues, on, hit, s
 
 export function EntryList() {
   // 只訂閱這個區塊用到的資料（包含 currentOf 等輔助函式間接用到的）
-  const s = useStorePick('project', 'file', 'sheetBy', 'selBy', 'searchQuery', 'searchAdv', 'advOpts', 'side', 'general', 'hideSide', 'mode', 'fonts', 'colWidths', 'cellSel', 'filter', 'reported', 'checkSettings', 'moveDir', 'moveSeq', 'set', 'select', 'selectCells', 'editSheet', 'undoSheet', 'redoSheet', 'checkAll', 'applyAllNewSources', 'collapseRows', 'splitAt', 'mergeChains', 'setGroupAuto', 'mergeSets', 'dissolveGroup', 'renameGroup');
+  const s = useStorePick('project', 'file', 'sheetBy', 'selBy', 'searchQuery', 'searchAdv', 'advOpts', 'replaceOn', 'side', 'general', 'hideSide', 'mode', 'fonts', 'colWidths', 'cellSel', 'filter', 'reported', 'checkSettings', 'moveDir', 'moveSeq', 'set', 'select', 'selectCells', 'editSheet', 'undoSheet', 'redoSheet', 'checkAll', 'applyAllNewSources', 'collapseRows', 'splitAt', 'mergeChains', 'setGroupAuto', 'mergeSets', 'dissolveGroup', 'renameGroup');
   const project = s.project!;
   const { sheet, sheetIdx, sel, fileDoc } = currentOf(s);
   // 收起組、條目串（雲端模式、開發者選項打開時）

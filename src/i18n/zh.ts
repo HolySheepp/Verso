@@ -291,6 +291,8 @@ export const ZH = {
   'search.pos.start': '開頭', // 進階搜尋：出現在開頭
   'search.pos.mid': '文中', // 進階搜尋：出現在中間（不在開頭也不在結尾）
   'search.pos.end': '結尾', // 進階搜尋：出現在結尾
+  'search.replaceOn': '啟用取代', // 進階搜尋：取代框前的勾選框
+  'search.scope': '範圍', // 進階搜尋條件：搜尋範圍下拉選單
   'search.replace': '取代為', // 進階搜尋：取代輸入框
   'search.replaceAll': '全部取代', // 進階搜尋：按鈕
   'search.confirm': '確認?', // 全部取代按第一次之後

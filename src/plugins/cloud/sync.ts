@@ -206,10 +206,17 @@ export async function readShared() {
       try { const t = unpackCell(v, 7); removed = t ? JSON.parse(t) : undefined; } catch { removed = undefined; }
       removed = mergeRemoved(removed, localRemoved.get(v[0]));
       const progress = textToProgress(v[PROGRESS_COL]);
-      let sets: CloudSheet['sets'];
+      let sets: CloudSheet['sets'], filters: CloudSheet['filters'], filterSets: CloudSheet['filterSets'];
       try { const t = unpackCell(v, SETS_COL); sets = t ? JSON.parse(t) : undefined; } catch { sets = undefined; }
+      // 自訂篩選條件、公開的篩選器跟收起組記在同一格（_f、_fs）
+      if (sets && typeof sets === 'object') {
+        const { _f, _fs, ...rest } = sets as Record<string, unknown>;
+        if (Array.isArray(_f) && _f.length) filters = _f as CloudSheet['filters'];
+        if (Array.isArray(_fs) && _fs.length) filterSets = _fs as CloudSheet['filterSets'];
+        sets = Object.keys(rest).length ? (rest as CloudSheet['sets']) : undefined;
+      }
       shared.push({ sid: v[0], title: v[1] ?? '', project: v[2] || SHARED, tabs, ...(v[6] ? { lengthStd: textToStd(v[6]) } : {}), ...(removed ? { removed } : {}), ...(progress ? { progress } : {}), ...(v[ALL_TABS_COL] === '1' ? { allTabs: true } : {}),
-        ...(v[SKILL_COL] === '1' ? { skill: true } : {}), ...(sets && typeof sets === 'object' ? { sets } : {}) });
+        ...(v[SKILL_COL] === '1' ? { skill: true } : {}), ...(sets && typeof sets === 'object' ? { sets } : {}), ...(filters ? { filters } : {}), ...(filterSets ? { filterSets } : {}) });
     } catch { /* 壞掉的列不理 */ }
   });
   useCloud.setState({ shared });
@@ -343,6 +350,12 @@ function unpackCell(v: string[], i: number): string {
   return v.slice(a, a + n).map((x) => x ?? '').join('');
 }
 
+/** 收起組、條目串切割、自訂篩選條件、公開的篩選器寫在同一格 */
+function setsCell(conf: CloudSheet): string {
+  const all: Record<string, unknown> = { ...(conf.sets ?? {}), ...(conf.filters?.length ? { _f: conf.filters } : {}), ...(conf.filterSets?.length ? { _fs: conf.filterSets } : {}) };
+  return Object.keys(all).length ? JSON.stringify(all) : '';
+}
+
 /** 把一份試算表的設定寫進資料表 */
 export async function writeShared(conf: CloudSheet) {
   const did = dataSid();
@@ -354,7 +367,7 @@ export async function writeShared(conf: CloudSheet) {
   // 進度欄照資料表現在記的寫回去（這裡是整列一起寫）
   const progress = progressSent.get(conf.sid) ?? (conf.progress ? JSON.stringify(conf.progress) : '');
   // 欄位設定、移除的條目、收起組可能很長（大檔案移除了很多條）：超過一格的上限就拆開存
-  const values = packRow([conf.sid, conf.title, conf.project, JSON.stringify(conf.tabs), useCloud.getState().email ?? '', new Date().toISOString(), stdToText(conf.lengthStd), conf.removed ? JSON.stringify(conf.removed) : '', progress, conf.allTabs ? '1' : '', conf.skill ? '1' : '', conf.sets && Object.keys(conf.sets).length ? JSON.stringify(conf.sets) : ''], [3, 7, SETS_COL]);
+  const values = packRow([conf.sid, conf.title, conf.project, JSON.stringify(conf.tabs), useCloud.getState().email ?? '', new Date().toISOString(), stdToText(conf.lengthStd), conf.removed ? JSON.stringify(conf.removed) : '', progress, conf.allTabs ? '1' : '', conf.skill ? '1' : '', setsCell(conf)], [3, 7, SETS_COL]);
   if (values.length > FILES_HEAD.length) await ensureCols(did, FILES_TAB, values.length);
   const row = filesRows.get(conf.sid);
   if (row !== undefined) await writeRows(did, FILES_TAB, [{ row, values }]);
