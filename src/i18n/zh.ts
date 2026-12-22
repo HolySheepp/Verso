@@ -181,6 +181,7 @@ export const ZH = {
   'filter.ungroupMenu': '取消分組', // 篩選條件右鍵選單
   'filter.copy': '複製', // 篩選器頁籤右鍵選單
   'filter.copyName': '{name} 副本', // 複製出來的篩選器名稱
+  'dict.skipEmpty': '空', // 高級詞條：譯文方框沒有對應的原文方框時，插入譯文填的字
   'filter.askSave': '「{name}」有未儲存的編輯，是否儲存？', // 改了篩選器沒儲存就切換頁籤
   'filter.addCond': '加入條件', // 篩選面板右邊每個條件（加進清單）
   'list.op.blank': '空白', // 自訂篩選條件的條件

@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { advOn, canReplace, filterPassOf, replaceIn, replaceableFields, searchScopeOf, searchText, type Filter } from '../state/store';
 import { advHit, rangesIn, type AdvOpts } from '../model/advSearch';
 import { AI_AUTHOR } from '../model/aiNote';
+import { skipLabel } from '../model/skipTerm';
 import { HitText } from './HitText';
 import { TextMarks } from './TextMarks';
 import { useSearchCtx } from '../state/useSearchCtx';
@@ -62,7 +63,7 @@ function TermCard({ g, altKey }: { g: GlossaryTerm; altKey?: number }) {
     <div className="card" style={compactCard(c)}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <span style={{ fontSize: fz(c ? 13 : 15), fontWeight: 500 }}>{g.term}</span>
+          <span style={{ fontSize: fz(c ? 13 : 15), fontWeight: 500 }}>{skipLabel(g.term)}</span>
           {altKey && <span className="mono" title={tx('side.006', { altKey })} style={{ fontSize: fz(10.5), color: 'var(--mute)', padding: '1px 5px', border: '1px solid var(--line3)', borderRadius: 4 }}>Alt+{altKey}</span>}
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -73,7 +74,7 @@ function TermCard({ g, altKey }: { g: GlossaryTerm; altKey?: number }) {
         }}>{g.dict}</span>
         </span>
       </div>
-      <div style={{ fontSize: fz(shrink(c, 14)), lineHeight: lh, color: 'var(--accent3)' }}>{g.en}</div>
+      <div style={{ fontSize: fz(shrink(c, 14)), lineHeight: lh, color: 'var(--accent3)' }}>{skipLabel(g.en)}</div>
       <div style={{ fontSize: fz(shrink(c, 12)), lineHeight: lh, color: 'var(--text2)', paddingRight: 56 }}>{g.note || '—'}</div>
       <button type="button" className="ib" aria-label={tx('side.007', { term: g.term })} title={tx('side.008')}
         onClick={() => set({ termDraft: { id: g.id, term: g.term, en: g.en, note: g.note, dict: g.dict, proj: g.proj } })}

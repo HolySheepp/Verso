@@ -57,6 +57,7 @@ export const EN: Partial<Record<TextKey, string>> = {
   'filter.ungroupMenu': 'Ungroup',
   'filter.copy': 'Duplicate',
   'filter.copyName': '{name} Copy',
+  'dict.skipEmpty': 'Empty',
   'filter.askSave': '"{name}" has unsaved changes. Save?',
   'filter.addCond': 'Add condition',
   'list.op.blank': 'Is Empty',

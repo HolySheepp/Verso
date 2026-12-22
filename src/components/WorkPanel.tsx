@@ -8,10 +8,12 @@ import { FinishLine } from './FinishLine';
 import { TextMarks, type MarkRange } from './TextMarks';
 import { useSearchCtx } from '../state/useSearchCtx';
 import { rangesIn } from '../model/advSearch';
-import { useCurrentHits } from '../state/dictHits';
+import { useActiveTerms, useCurrentHits } from '../state/dictHits';
+import { skipInsert } from '../state/skipInsert';
+import { skipLabel } from '../model/skipTerm';
 import { locateIssues } from '../model/checks';
 import { effectiveStd } from '../model/length';
-import { STAMP_EXCLUDE, currentOf, currentStamp, showToast, useStore, useStorePick, visibleIssues, currentFileStd, setsOn, setKey, sheetLayout, checkText } from '../state/store';
+import { STAMP_EXCLUDE, currentOf, currentStamp, showToast, useStore, useStorePick, visibleIssues, currentFileStd, setsOn, setKey, sheetLayout, checkText, currentProjectOf } from '../state/store';
 import { entryFits } from '../model/cellLimit';
 import { markName, markVisual } from '../model/marks';
 import { keyOf, type ActionId } from '../model/shortcuts';
@@ -131,6 +133,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   };
   // 目前這一條原文命中的字典詞（只算這一條；收起的技能串比對拿掉標籤數字的原文）
   const hits = useCurrentHits();
+  const activeTerms = useActiveTerms();
   const tgtShown = chainView ? stripTagDigits(cur.tgt) : cur.tgt;
   // 原文裡的參數標籤：Ctrl+數字插入第幾個；技能檔案另外加底線、點了插入
   const allTags = useMemo(() => tagSpans(srcShown), [srcShown]);
@@ -548,15 +551,53 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
    * 把譯名放進譯文框的游標位置；有框選文字就取代。
    * 用瀏覽器的插入文字指令，輸入框裡按 Ctrl+Z 可以撤回。
    */
-  const insertTerm = (en: string) => {
+  const insertTerm = (en: string, slots: { start: number; end: number }[] = []) => {
     const { tgtEl: ta, onTarget: put, ok } = altRef.current;
+    fillRef.current = null;
     if (!ta || !ok) return;
     const a = ta.selectionStart, b = ta.selectionEnd;
     ta.focus();
     ta.setSelectionRange(a, b);
-    if (document.execCommand('insertText', false, en)) return;
+    // 高級詞條：插入後選起第一個要自己填的位置，Tab 跳下一個
+    const after = () => {
+      if (!slots.length) return;
+      fillRef.current = { slots: slots.map((x) => ({ start: a + x.start, end: a + x.end })), k: 0, len: ta.value.length };
+      ta.setSelectionRange(a + slots[0].start, a + slots[0].end);
+    };
+    if (document.execCommand('insertText', false, en)) { after(); return; }
     put(ta.value.slice(0, a) + en + ta.value.slice(b), a + en.length);
-    requestAnimationFrame(() => { ta.selectionStart = ta.selectionEnd = a + en.length; });
+    requestAnimationFrame(() => { ta.selectionStart = ta.selectionEnd = a + en.length; after(); });
+  };
+  /** 高級詞條插入後還沒填完的位置（Tab 跳下一個）；len 是選到目前這格時譯文框的長度（算後面的位置位移多少） */
+  const fillRef = useRef<{ slots: { start: number; end: number }[]; k: number; len: number } | null>(null);
+  useEffect(() => { fillRef.current = null; }, [cur.uid]);
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      const f = fillRef.current, ta = altRef.current.tgtEl;
+      if (!f || ev.key !== 'Tab' || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey || document.activeElement !== ta || !ta) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const shift = ta.value.length - f.len;
+      const k = f.k + 1;
+      if (k >= f.slots.length) { fillRef.current = null; return; }
+      const next = { start: f.slots[k].start + shift, end: f.slots[k].end + shift };
+      f.slots = f.slots.map((x, j) => (j >= k ? { start: x.start + shift, end: x.end + shift } : x));
+      f.k = k; f.len = ta.value.length;
+      ta.setSelectionRange(next.start, next.end);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  /** 插入命中詞的譯名：高級詞條照方框規則組出譯文 */
+  const insertHit = (hit: (typeof hits)[number], span: number) => {
+    if (!hit.skip) { insertTerm(altRef.current.termText(hit, span)); return; }
+    // 第幾個底線 → 第幾處命中
+    let n = span, m = hit.skip[0];
+    for (const x of hit.skip) { if (n < x.fixed.length) { m = x; break; } n -= x.fixed.length; }
+    const ta = altRef.current.tgtEl;
+    const selected = ta ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : '';
+    const r = skipInsert(hit.term.en, altRef.current.src, m, selected, altRef.current.terms, altRef.current.current);
+    insertTerm(r.text, r.slots);
   };
 
   // Ctrl+數字用：目前原文裡的參數標籤
@@ -615,21 +656,21 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
     const hit = hits[hover.hit];
     if (!hit) return;
     ev.preventDefault();
-    insertTerm(termText(hit, hover.span));
+    insertHit(hit, hover.span);
   };
   useEffect(() => { setHover(null); }, [cur.uid]);
 
   // Alt+1、Alt+2…：把原文第幾個命中詞的譯名放進譯文框；有框選文字就取代
   const putText = (v: string, caret: number) => (verify ? onModValue(v, caret) : onTarget(v));
-  const altRef = useRef({ hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert, termText });
-  altRef.current = { hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert, termText };
+  const altRef = useRef({ hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert, termText, insertHit, src: srcShown, terms: activeTerms, current: currentProjectOf(useStore.getState()) });
+  altRef.current = { hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert, termText, insertHit, src: srcShown, terms: activeTerms, current: currentProjectOf(useStore.getState()) };
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || !/^Digit[1-9]$/.test(ev.code)) return;
       if (shortcutsBlocked(ev.key)) return;
       const hit = altRef.current.hits[Number(ev.code.slice(5)) - 1];
       ev.preventDefault();
-      if (hit) insertTerm(altRef.current.termText(hit, 0));
+      if (hit) altRef.current.insertHit(hit, 0);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -785,7 +826,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
               </div>
             )}
             {hover && hits[hover.hit] && (
-              <div className="hit-tip" style={{ left: hover.x, top: hover.y - 2 }}>{[...new Set(hits[hover.hit].terms.map((t) => t.en))].join(' / ')}</div>
+              <div className="hit-tip" style={{ left: hover.x, top: hover.y - 2 }}>{[...new Set(hits[hover.hit].terms.map((t) => skipLabel(t.en)))].join(' / ')}</div>
             )}
             {hover && hover.hit >= TAG_REF && tags[hover.hit - TAG_REF] && (
               <div className="hit-tip" style={{ left: hover.x, top: hover.y - 2 }}>{tx('sets.insertTag')}</div>

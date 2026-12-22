@@ -35,3 +35,18 @@ describe('略過文字的方框', () => {
     expect(h.map((x) => x.term.term)).toEqual(['把[...1:LS]給', '聖劍']);
   });
 });
+
+describe('插入譯文', () => {
+  it('選取、專有名詞、要自己填的、空', async () => {
+    const { skipInsert, properNames } = await import('../state/skipInsert');
+    const terms = [g('聖劍', 'Holy Sword'), g('亞瑟', 'Arthur')];
+    const src = '把聖劍給亞瑟和他';
+    const m = findHits(src, [g('把[...1:LS]給[...2:LS]和')])[0].skip![0];
+    expect(properNames('聖劍 3', terms)).toBe('Holy Sword 3');
+    expect(properNames('聖劍呀', terms)).toBeNull();
+    const r = skipInsert('give [...1:T] to [...2:] and [...3:]', src, m, '', terms);
+    expect(r.text).toBe('give Holy Sword to 亞瑟 and 空');
+    expect(r.slots).toEqual([{ start: 19, end: 21 }]);
+    expect(skipInsert('give [...1:XT]', src, m, 'it', terms).text).toBe('give it');
+  });
+});
