@@ -14,7 +14,7 @@ import { fz } from '../model/fonts';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu } from './ContextMenu';
 import { PasteBox, PasteGrid, type BoxSel } from './PasteBox';
-import { SkipInsertButton } from './TermDialog';
+import { DictGear, SkipInsertButton } from './TermDialog';
 import { RenameInput } from './RenameInput';
 import { sheetNameError } from '../model/names';
 import { NEW, ProjectPicker, nameError, picked } from './Pickers';
@@ -40,11 +40,14 @@ const commit = () => { requestAutosave(); };
 /** 專案改名、刪除：資料夾會跟著改名或丟進資源回收筒，馬上正式存檔，資料夾和畫面才不會對不上 */
 const commitNow = () => { void saveNow(); };
 
-function Header({ id, title, onClose }: { id: string; title: string; onClose(): void }) {
+function Header({ id, title, onClose, extra }: { id: string; title: string; onClose(): void; extra?: React.ReactNode }) {
   return (
     <div style={{ height: 52, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px 0 20px', borderBottom: '1px solid var(--line)' }}>
       <h2 id={id} style={{ margin: 0, fontSize: fz(15), fontWeight: 600 }}>{title}</h2>
-      <button type="button" className="ib" aria-label={tx('manage.001')} onClick={onClose} style={closeBtn}><IconWinClose size={13} sw={1.4} /></button>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        {extra}
+        <button type="button" className="ib" aria-label={tx('manage.001')} onClick={onClose} style={closeBtn}><IconWinClose size={13} sw={1.4} /></button>
+      </span>
     </div>
   );
 }
@@ -534,7 +537,7 @@ function ManageDicts() {
       onKeyDown={(ev) => handleUndoKeys(ev, () => { if (cols.undo()) setSelRow(null); }, () => { if (cols.redo()) setSelRow(null); })}>
       <div role="dialog" aria-modal="true" aria-labelledby="verso-md-title" className="dialog"
         style={{ width: 960, height: 640, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
-        <Header id="verso-md-title" title={tx('manage.050')} onClose={close} />
+        <Header id="verso-md-title" title={tx('manage.050')} onClose={close} extra={<DictGear />} />
         <div style={{ flexGrow: 1, minHeight: 0, display: 'flex' }}>
           <div style={{ width: 280, flexShrink: 0, display: 'flex', flexDirection: 'column', borderRight: '1px solid var(--line)' }}>
             <div style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', padding: '10px 10px 14px' }}>

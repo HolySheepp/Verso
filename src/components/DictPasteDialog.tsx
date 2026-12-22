@@ -7,7 +7,7 @@ import { dragWindow } from './windowDrag';
 import { handleUndoKeys, useUndoable } from './useUndo';
 import { alignGrow, fitsRows, pasteColumns, type Col } from '../model/paste';
 import { IconWinClose } from './icons';
-import { SkipInsertButton } from './TermDialog';
+import { DictGear, SkipInsertButton } from './TermDialog';
 import { fz } from '../model/fonts';
 
 /** 貼入字典：原文、譯文兩欄，建立新字典或加進現有字典 */
@@ -72,10 +72,13 @@ export function DictPasteDialog() {
         style={{ width: 840, height: 560, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
         <div style={{ height: 52, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px 0 20px', borderBottom: '1px solid var(--line)' }}>
           <h2 id="verso-dict-paste-title" style={{ margin: 0, fontSize: fz(15), fontWeight: 600 }}>{tx('dictpaste.002')}</h2>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <DictGear />
           <button type="button" className="ib" aria-label={tx('dictpaste.003')} onClick={() => set({ dictPasteOpen: false, dictPasteInit: null })}
             style={{ width: 34, height: 34, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 0, borderRadius: 8, color: 'var(--text2)' }}>
             <IconWinClose size={13} sw={1.4} />
           </button>
+          </span>
         </div>
 
         <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 14, padding: '16px 20px' }}>

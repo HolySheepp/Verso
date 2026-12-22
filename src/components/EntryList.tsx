@@ -858,8 +858,9 @@ export function EntryList() {
     && !(layout?.chainOf.get(selRows[0]) && !inGroup(selRows[0]) && !setOpen[setKey(fileDoc, sheetIdx, sheet, 'c:' + layout!.chainOf.get(selRows[0])!.id)]);
   const cuts = new Set(sheet.chainCuts ?? []);
   const canMergeChain = !!fileDoc.skill && selRows.length >= 2 && sheet.entries.slice(selRows[0], selRows[selRows.length - 1]).some((e) => cuts.has(e.uid));
+  const dictOn = useStore.getState().dictSettings.on;
   const setItems = [
-    { key: 'addDict', label: tx('list.addDict'), disabled: !selRows.length },
+    ...(dictOn ? [{ key: 'addDict', label: tx('list.addDict'), disabled: !selRows.length }] : []),
     ...(setsActive ? [
     { key: 'collapse', label: tx('sets.collapse'), disabled: readOnly || !selRows.length },
     ...(canSplit ? [{ key: 'split', label: tx('sets.split'), disabled: readOnly }] : []),
@@ -1142,7 +1143,7 @@ export function EntryList() {
               { key: 'g-rename', label: tx('sets.rename'), disabled: readOnly },
               { key: 'g-auto', label: tx('sets.auto'), checked: !!g.auto, disabled: readOnly },
               { key: 'g-mark', label: tx('list.034'), disabled: readOnly },
-              { key: 'g-dict', label: tx('list.addDict') },
+              ...(useStore.getState().dictSettings.on ? [{ key: 'g-dict', label: tx('list.addDict') }] : []),
               ...(cloudFile ? [{ key: 'g-remove', label: tx('cloud.remove'), danger: true, disabled: readOnly }] : []),
               { key: 'g-merge', label: tx('sets.merge'), disabled: readOnly || new Set([...groupSel, g.id]).size < 2 },
               { key: 'g-dissolve', label: tx('sets.dissolve'), danger: true, disabled: readOnly },

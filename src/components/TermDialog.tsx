@@ -5,11 +5,12 @@ import { MAX_CELL_CHARS, fitsCell } from '../model/names';
 import { useState } from 'react';
 import { useStore, type TermDraft } from '../state/store';
 import { DictPicker, NEW, ProjectPicker, firstDict, nameError, picked } from './Pickers';
-import { IconTrash, IconWinClose } from './icons';
+import { IconGear, IconTrash, IconWinClose } from './icons';
 import { fz } from '../model/fonts';
 
 const labelS: React.CSSProperties = { fontSize: fz(12), color: 'var(--text2)' };
 const col: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 6 };
+const termBox: React.CSSProperties = { minHeight: 84, maxHeight: 220 };
 const two: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 };
 
 export function TermDialog() {
@@ -40,13 +41,16 @@ function TermForm({ init }: { init: TermDraft }) {
 
   return (
     <div className="scrim" style={{ zIndex: 45 }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="verso-term-title" className="dialog" style={{ width: 480, boxShadow: '0 24px 64px rgba(0,0,0,0.45)' }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="verso-term-title" className="dialog" style={{ width: 560, minWidth: 420, maxWidth: 'calc(100vw - 48px)', resize: 'horizontal', overflow: 'hidden', boxShadow: '0 24px 64px rgba(0,0,0,0.45)' }}>
         <div style={{ height: 52, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px 0 20px', borderBottom: '1px solid var(--line)' }}>
           <h2 id="verso-term-title" style={{ margin: 0, fontSize: fz(15), fontWeight: 600 }}>{d.id ? tx('term.001') : tx('term.002')}</h2>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <DictGear />
           <button type="button" className="ib" aria-label={tx('term.003')} onClick={close}
             style={{ width: 34, height: 34, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 0, borderRadius: 8, color: 'var(--text2)' }}>
             <IconWinClose size={13} sw={1.4} />
           </button>
+          </span>
         </div>
         <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={two}>
@@ -55,19 +59,18 @@ function TermForm({ init }: { init: TermDraft }) {
                 <label htmlFor="verso-g-term" style={labelS}>{tx('term.004')}</label>
                 <SkipInsertButton fallback="verso-g-term" />
               </div>
-              <SkipField id="verso-g-term" side="src" ariaLabel={tx('term.004')} value={d.term} onChange={(v) => patch({ term: v.slice(0, MAX_CELL_CHARS) })} placeholder={tx('term.005')} autoFocus />
+              <SkipField id="verso-g-term" side="src" ariaLabel={tx('term.004')} value={d.term} onChange={(v) => patch({ term: v.slice(0, MAX_CELL_CHARS) })} placeholder={tx('term.005')} autoFocus style={termBox} />
             </div>
             <div style={col}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <label htmlFor="verso-g-en" style={labelS}>{tx('term.006')}</label>
               </div>
-              <SkipField id="verso-g-en" side="tgt" ariaLabel={tx('term.006')} srcBoxes={srcBoxes(d.term)} value={d.en} onChange={(v) => patch({ en: v.slice(0, MAX_CELL_CHARS) })} placeholder={tx('term.007')} />
+              <SkipField id="verso-g-en" side="tgt" ariaLabel={tx('term.006')} srcBoxes={srcBoxes(d.term)} value={d.en} onChange={(v) => patch({ en: v.slice(0, MAX_CELL_CHARS) })} placeholder={tx('term.007')} style={termBox} />
             </div>
           </div>
           <div style={col}>
             <label htmlFor="verso-g-note" style={labelS}>{tx('term.008')}</label>
-            <textarea maxLength={MAX_CELL_CHARS} id="verso-g-note" className="field" value={d.note} onChange={(e) => patch({ note: e.target.value })} placeholder={tx('term.009')}
-              style={{ height: 72, resize: 'none', padding: '9px 12px', lineHeight: 1.5 }} />
+            <input maxLength={MAX_CELL_CHARS} id="verso-g-note" className="field" value={d.note} onChange={(e) => patch({ note: e.target.value })} placeholder={tx('term.009')} />
           </div>
           <div style={two}>
             <div style={col}>
@@ -103,6 +106,17 @@ function TermForm({ init }: { init: TermDraft }) {
 }
 
 /** 插入略過文字的方框：插到最後用的原文／譯文框（還沒點過就插到原文框） */
+/** 字典設定的齒輪：打開設定視窗的字典分頁 */
+export function DictGear() {
+  return (
+    <button type="button" className="ib" aria-label={tx('dict.settings')} title={tx('dict.settings')}
+      onClick={() => useStore.getState().set({ settingsOpen: true, settingsSection: 'dict' })}
+      style={{ width: 34, height: 34, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 0, borderRadius: 8, color: 'var(--text2)' }}>
+      <IconGear size={15} />
+    </button>
+  );
+}
+
 export function SkipInsertButton({ fallback }: { fallback?: string }) {
   return (
     <button type="button" className="btn btn-ghost" aria-label={tx('dict.skipInsert')} title={tx('dict.skipInsert')}

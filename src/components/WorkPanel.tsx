@@ -134,6 +134,8 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   // 目前這一條原文命中的字典詞（只算這一條；收起的技能串比對拿掉標籤數字的原文）
   const hits = useCurrentHits();
   const activeTerms = useActiveTerms();
+  const dictOn = useStore((s) => s.dictSettings.on);
+  const hitMarks = useStore((s) => s.dictSettings.highlight);
   const tgtShown = chainView ? stripTagDigits(cur.tgt) : cur.tgt;
   // 原文裡的參數標籤：Ctrl+數字插入第幾個；技能檔案另外加底線、點了插入
   const allTags = useMemo(() => tagSpans(srcShown), [srcShown]);
@@ -156,11 +158,11 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
     setBoxTag((h) => (h === next ? h : next));
   };
   const hitRanges = useMemo<MarkRange[]>(() => [
-    // 字典命中詞：裡面的標籤挖掉（標籤自己另外標，才不會被蓋住）
-    ...hits.flatMap((h, i) => h.spans.flatMap((sp, j) => cutOut(sp, tags).map((p) => ({ ...p, kind: 'hit' as const, ref: i * 1000 + j, on: hover?.hit === i && hover.span === j })))),
+    // 字典命中詞：裡面的標籤挖掉（標籤自己另外標，才不會被蓋住）；關掉命中高亮時不畫（也不能點）
+    ...(hitMarks ? hits : []).flatMap((h, i) => h.spans.flatMap((sp, j) => cutOut(sp, tags).map((p) => ({ ...p, kind: 'hit' as const, ref: i * 1000 + j, on: hover?.hit === i && hover.span === j })))),
     // 標籤：編號從 TAG_REF 開始（跟命中詞分開）
     ...tags.map((t, k) => ({ start: t.start, end: t.end, kind: 'hit' as const, ref: (TAG_REF + k) * 1000, on: !!hotTag && srcKeys[k] === hotTag })),
-  ], [hits, tags, hover?.hit, hover?.span, chainView, hotTag, srcKeys]);
+  ], [hits, hitMarks, tags, hover?.hit, hover?.span, chainView, hotTag, srcKeys]);
   // 搜尋中：不能打字的框標出命中搜尋的字（字典、修改、參數的底線先不畫）；可以打字的框不標
   const sctx = useSearchCtx();
   const searchMarks = (field: string, text: string): MarkRange[] => (sctx ? rangesIn(sctx, cur, field, text).map((r) => ({ ...r, kind: 'search' as const })) : []);
@@ -935,10 +937,12 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
             </button>
           )}
           {/* 加入字典：原文、譯文（有修改就是改好的；收起的技能串是拿掉標籤數字的寫法）填進新增詞條 */}
+          {dictOn && (
           <button type="button" className="ib btn-side" aria-label={tx('work.addDict')} title={tx('work.addDict')}
             onClick={() => { const p = takePicks(cur.uid); useStore.getState().openTerm(p ? p.src : srcShown, p ? p.tgt : chainView ? stripTagDigits(checkText(cur)) : checkText(cur)); }}>
             <IconBook size={15} />
           </button>
+          )}
           {mode === 'view' && (
             <button type="button" className="ib btn-side" aria-label={tx('work.047')} title={tx('work.048')}
               onClick={() => { void navigator.clipboard?.writeText(cur.tgt); }}>

@@ -191,6 +191,12 @@ export const ZH = {
   'dict.skipNames': '帶入專有名詞', // 譯文方框：那段全是字典詞時自動填譯名
   'dict.skipMap': '對應原文第幾個', // 譯文方框：對應原文第幾個方框（子選單）
   'dict.skipNone': '{n}（空）', // 對應原文的選項：原文沒有這個方框
+  'dict.settings': '字典設定', // 字典視窗的齒輪按鈕
+  'dict.setOn': '字典功能', // 設定：字典功能的開關
+  'dict.setHighlight': '命中高亮', // 設定：原文裡命中的詞畫底線、可以點
+  'dict.setSkip': '略過文字默認', // 設定：新方框默認勾的項目
+  'dict.setSrcBox': '原文方框',
+  'dict.setTgtBox': '譯文方框',
   'filter.askSave': '「{name}」有未儲存的編輯，是否儲存？', // 改了篩選器沒儲存就切換頁籤
   'filter.addCond': '加入條件', // 篩選面板右邊每個條件（加進清單）
   'list.op.blank': '空白', // 自訂篩選條件的條件

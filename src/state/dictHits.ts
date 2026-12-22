@@ -34,13 +34,15 @@ export function activeTermsOf(glossary: GlossaryTerm[], dicts: DictInfo[], overr
 
 /** 啟用中的字典詞條；字典內容或開關變了才重算 */
 export function useActiveTerms(): GlossaryTerm[] {
-  const { glossary, dicts, overrides, current } = useStore(useShallow((s) => ({
+  const { glossary, dicts, overrides, current, on } = useStore(useShallow((s) => ({
     glossary: s.project!.glossary,
     dicts: s.project!.dicts,
     overrides: s.dictOverrides,
     current: currentProjectOf(s),
+    on: s.dictSettings.on,
   })));
-  return useMemo(() => activeTermsOf(glossary, dicts, overrides, current), [glossary, dicts, overrides, current]);
+  // 字典功能關掉：沒有任何詞條（不命中、不插入）
+  return useMemo(() => (on ? activeTermsOf(glossary, dicts, overrides, current) : []), [glossary, dicts, overrides, current, on]);
 }
 
 /**

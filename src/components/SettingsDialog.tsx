@@ -21,12 +21,14 @@ import { useEffectiveTheme } from './useTheme';
 import { ACCENTS, MAX_CUSTOM_ACCENTS } from '../model/color';
 import { ACTION_LABELS, CONTEXTS, CONTEXT_ACTIONS, comboOf, createTabHold, defaultBindings, type ActionId, type ShortcutContext } from '../model/shortcuts';
 import { fz } from '../model/fonts';
+import { Check } from './AdvSearch';
+import type { DictSettings, SkipRule } from '../model/skipTerm';
 
 // 設定目前只有「標記」「檢查」分類有內容，其他分類只有外觀
-const SECTIONS = ['general', 'modes', 'marks', 'checks', 'shortcuts', 'quick', 'appearance'];
-const READY = ['general', 'marks', 'checks', 'shortcuts', 'quick', 'appearance'];
+const SECTIONS = ['general', 'dict', 'modes', 'marks', 'checks', 'shortcuts', 'quick', 'appearance'];
+const READY = ['general', 'dict', 'marks', 'checks', 'shortcuts', 'quick', 'appearance'];
 /** 設定分類的名稱 */
-const sectionLabel = (sec: string) => ({ dev: tx('settings.devSection'), general: tx('settings.001'), modes: tx('settings.002'), marks: tx('settings.003'), checks: tx('settings.004'), shortcuts: tx('settings.005'), quick: tx('qs.enable'), appearance: tx('settings.006') } as Record<string, string>)[sec] ?? sec;
+const sectionLabel = (sec: string) => ({ dev: tx('settings.devSection'), general: tx('settings.001'), dict: tx('side.001'), modes: tx('settings.002'), marks: tx('settings.003'), checks: tx('settings.004'), shortcuts: tx('settings.005'), quick: tx('qs.enable'), appearance: tx('settings.006') } as Record<string, string>)[sec] ?? sec;
 
 const h3: React.CSSProperties = { margin: 0, fontSize: fz(12), fontWeight: 600, letterSpacing: 1, color: 'var(--text2)' };
 
@@ -42,6 +44,7 @@ export function SettingsDialog() {
   const [text, setText] = useState('');
   const [color, setColor] = useState('#4fb3a9');
   const [section, setSection] = useState('general');
+  const overDict = useStore((s) => !!s.termDraft || s.dictPasteOpen || s.manageDictsOpen);
   // 外掛的設定分類（例如「雲端」）
   const pluginSections = plugins.flatMap((p) => (p.SettingsSection ? [p.SettingsSection] : []));
   const pluginSection = pluginSections.find((p) => p.id === section);
@@ -96,7 +99,8 @@ export function SettingsDialog() {
   });
 
   return (
-    <div className="scrim" style={{ zIndex: 40 }}>
+    // 從字典視窗的齒輪打開：疊在字典視窗上面
+    <div className="scrim" style={{ zIndex: overDict ? 50 : 40 }}>
       <div role="dialog" aria-modal="true" aria-labelledby="verso-settings-title" className="dialog"
         style={{ width: 820, height: 640, boxShadow: '0 24px 64px rgba(0,0,0,0.55)' }}>
         <div style={{ height: 56, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 12px 0 22px', borderBottom: '1px solid var(--line)' }}>
@@ -122,7 +126,7 @@ export function SettingsDialog() {
             })}
           </nav>
           <div style={{ flexGrow: 1, minWidth: 0, overflowY: 'auto', padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 22 }}>
-            {pluginSection ? <pluginSection.Component /> : section === 'dev' && devMode ? <DevSection /> : section === 'appearance' ? <AppearanceSection onPick={() => setPicking(true)} /> : section === 'general' ? <GeneralSection /> : section === 'checks' ? <ChecksSection /> : section === 'shortcuts' ? <ShortcutsSection /> : section === 'quick' ? <QuickSearchSection /> : <>
+            {pluginSection ? <pluginSection.Component /> : section === 'dev' && devMode ? <DevSection /> : section === 'appearance' ? <AppearanceSection onPick={() => setPicking(true)} /> : section === 'general' ? <GeneralSection /> : section === 'dict' ? <DictSection /> : section === 'checks' ? <ChecksSection /> : section === 'shortcuts' ? <ShortcutsSection /> : section === 'quick' ? <QuickSearchSection /> : <>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <h3 style={h3}>{tx('settings.010')}</h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
@@ -450,6 +454,48 @@ function TmSettings() {
         {tx('tm.autoLabel')}
       </label>
     </div>
+  );
+}
+
+/** 字典：功能開關、命中高亮、略過文字方框的默認勾選（只存在自己的電腦） */
+function DictSection() {
+  const d = useStore((s) => s.dictSettings);
+  const put = (p: Partial<DictSettings>) => useStore.getState().set({ dictSettings: { ...useStore.getState().dictSettings, ...p } });
+  const flip = (k: 'skipSrc' | 'skipTgt', r: SkipRule) => put({ [k]: d[k].includes(r) ? d[k].filter((x) => x !== r) : [...d[k], r] });
+  const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, fontSize: fz(13), cursor: 'pointer' };
+  return (
+    <>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <h3 style={h3}>{tx('side.001')}</h3>
+        <label style={row}>
+          <input type="checkbox" role="switch" className="switch" checked={d.on} onChange={() => put({ on: !d.on })} />
+          {tx('dict.setOn')}
+        </label>
+        {d.on && (
+          <label style={row}>
+            <input type="checkbox" role="switch" className="switch" checked={d.highlight} onChange={() => put({ highlight: !d.highlight })} />
+            {tx('dict.setHighlight')}
+          </label>
+        )}
+      </div>
+      {d.on && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <h3 style={h3}>{tx('dict.setSkip')}</h3>
+          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', alignItems: 'center', columnGap: 14, rowGap: 6, fontSize: fz(13) }}>
+            <span style={{ color: 'var(--text2)' }}>{tx('dict.setSrcBox')}</span>
+            <span style={{ display: 'flex', gap: 6 }}>
+              <Check on={d.skipSrc.includes('L')} label={tx('dict.skipLine')} onChange={() => flip('skipSrc', 'L')} />
+              <Check on={d.skipSrc.includes('S')} label={tx('dict.skipSent')} onChange={() => flip('skipSrc', 'S')} />
+            </span>
+            <span style={{ color: 'var(--text2)' }}>{tx('dict.setTgtBox')}</span>
+            <span style={{ display: 'flex', gap: 6 }}>
+              <Check on={d.skipTgt.includes('X')} label={tx('dict.skipSel')} onChange={() => flip('skipTgt', 'X')} />
+              <Check on={d.skipTgt.includes('T')} label={tx('dict.skipNames')} onChange={() => flip('skipTgt', 'T')} />
+            </span>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

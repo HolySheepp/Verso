@@ -120,7 +120,8 @@ function activeTerms() {
   const s = useStore.getState();
   const p = s.project!;
   const current = currentProjectOf(s);
-  const on = new Set(p.dicts.filter((d) => dictEnabledIn(current, s.dictOverrides, d)).map((d) => dictKey(d.project, d.name)));
+  // 字典功能關掉：不給 AI 字典
+  const on = new Set(s.dictSettings.on ? p.dicts.filter((d) => dictEnabledIn(current, s.dictOverrides, d)).map((d) => dictKey(d.project, d.name)) : []);
   return { terms: p.glossary.filter((g) => g.term && on.has(dictKey(g.proj, g.dict))), current };
 }
 

@@ -592,6 +592,7 @@ const BLOCK_H = 240;
 /** 綜合分頁：字典、記憶、搜尋三個區塊，可以拖動排序、拖下緣改高度、收起 */
 function GeneralTab() {
   const layout = useStore((s) => s.general);
+  const dictOn = useStore((s) => s.dictSettings.on);
   const set = useStore((s) => s.set);
   const refs = useRef<Partial<Record<GeneralBlock, HTMLElement | null>>>({});
   const [drag, setDrag] = useState<{ id: GeneralBlock; dy: number } | null>(null);
@@ -635,7 +636,7 @@ function GeneralTab() {
   };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {layout.order.map((id) => {
+      {layout.order.filter((id) => dictOn || id !== 'dict').map((id) => {
         const b = BLOCKS[id];
         const closed = layout.closed.includes(id);
         const dragging = drag?.id === id;
@@ -851,14 +852,16 @@ function NotesSectionInner() {
 export function SidePanel({ width }: { width: number }) {
   // 分頁列放不下時：滾輪或 Shift＋滾輪左右捲動
   const tabsScroll = useScrollTabs();
-  const side = useStore((s) => s.side);
+  const dictOn = useStore((s) => s.dictSettings.on);
+  // 字典功能關掉：沒有字典分頁（停在字典分頁時改看綜合）
+  const side = useStore((s) => (s.side === 'dict' && !dictOn ? 'general' : s.side));
   const set = useStore((s) => s.set);
   return (
     <aside aria-label={tx('side.043')} style={{ width, flexShrink: 0, display: 'flex', flexDirection: 'column', background: 'var(--bar)', borderLeft: '1px solid var(--line)' }}>
       <div style={{ height: 68, flexShrink: 0, display: 'flex', alignItems: 'flex-end', padding: '0 10px', borderBottom: '1px solid var(--line)', boxSizing: 'border-box' }}>
         {/* 設計檔在預設寬度下分頁文字會斷行，這裡改為不斷行，太窄時可橫向捲動 */}
         <div ref={tabsScroll.ref} role="tablist" aria-label={tx('side.044')} className="no-scrollbar" style={{ minWidth: 0, display: 'flex', overflowX: 'auto', ...tabsScroll.style }}>
-          {TABS.map(({ id, label, Icon }) => {
+          {TABS.filter((t) => dictOn || t.id !== 'dict').map(({ id, label, Icon }) => {
             const on = side === id;
             return (
               <button key={id} type="button" role="tab" className="stab" aria-selected={on} onClick={() => set({ side: id })}
