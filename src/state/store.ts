@@ -523,7 +523,8 @@ interface Actions {
   /** 清空條目欄的復原／重做紀錄（不儲存、恢復暫存、換存檔資料夾時，舊紀錄已經對不上） */
   clearUndo(): void;
   /** AI 寫回一條（不管鎖定、不算一步復原；整批做完時由 aiFinish 算成一步） */
-  aiPatch(fid: string, sheet: number, uid: string, fn: (e: Entry) => Entry): void;
+  /** spread：收起的條目串的代表條目改了譯文時，套到整串 */
+  aiPatch(fid: string, sheet: number, uid: string, fn: (e: Entry) => Entry, spread?: boolean): void;
   /** AI 做完：這次改過的條目合成一步復原（before 是改之前的樣子） */
   aiFinish(fid: string, sheet: number, before: Record<string, Entry>): void;
   /** 改某個標籤的設定（patch 合併；欄位是 undefined 就刪掉） */
@@ -842,6 +843,45 @@ export function sheetLayout(f: FileDoc, sh: Sheet, on: boolean): SheetLayout {
   const L = { groups, chains, chainOf };
   layoutCache.set(sh, { skill: !!f.skill, L });
   return L;
+}
+
+/** 收起的條目串在條目欄是一列（代表它的那一條）：對它操作就是對整串 */
+export function chainRows(s: Pick<State, 'cloudMode' | 'setOpen'>, f: FileDoc, sheetIdx: number, sh: Sheet, rows: number[]): number[] {
+  const L = sheetLayout(f, sh, setsOn(s, f));
+  return [...new Set(rows.flatMap((i) => {
+    const c = L.chainOf.get(i);
+    return c && i === c.rep && !s.setOpen[setKey(f, sheetIdx, sh, 'c:' + c.id)] ? c.idx : [i];
+  }))].sort((a, b) => a - b);
+}
+
+/**
+ * 收起的條目串只有一條的譯文被改（貼上、AI 翻譯、清除這些整批操作只改到代表的那一條）：
+ * 照它的標籤對照套到串裡其他條（格式不同的疑慮條目不動）；串裡改到不只一條就不動
+ */
+function spreadChains(s: State, f: FileDoc, sheetIdx: number, sh: Sheet, next: Entry[]): Entry[] {
+  if (!f.skill || !setsOn(s, f) || next.length !== sh.entries.length) return next;
+  const L = sheetLayout(f, sh, true);
+  let out = next;
+  for (const c of L.chains) {
+    if (s.setOpen[setKey(f, sheetIdx, sh, 'c:' + c.id)]) continue;
+    const members = c.idx.filter((i) => !c.outliers.has(sh.entries[i].uid));
+    const changed = members.filter((i) => next[i]?.uid === sh.entries[i].uid && next[i].tgt !== sh.entries[i].tgt);
+    if (changed.length !== 1 || members.some((i) => next[i]?.uid !== sh.entries[i].uid)) continue;
+    const k = changed[0], old = sh.entries[k], now = next[k];
+    const tpl = stripTagDigits(now.tgt);
+    const ref = now.tgt.trim() ? { src: now.src, tgt: now.tgt } : undefined;
+    for (const i of members) {
+      if (i === k) continue;
+      const e = out[i];
+      const tgt = fillTemplate(tpl, e.src, ref);
+      if (tgt === e.tgt) continue;
+      if (out === next) out = [...next];
+      // 那一條的標記跟著改了（例如 AI 翻譯）就一起改；不然跟手動改整串一樣拿掉 AI 標記
+      const mark = now.mark !== old.mark ? now.mark : e.mark === 'ai' ? '' as const : e.mark;
+      out[i] = { ...e, tgt, pending: false, mark };
+    }
+  }
+  return out;
 }
 
 /** 收起組裡原文更新過的條目：使用者展開再收起之後就不再單獨顯示（setKey → uid） */
@@ -1366,6 +1406,7 @@ export const useStore = create<Store>((set, get) => {
         const r = fn(sh.entries);
         if (r.entries === sh.entries) return;
         if (blocked(f, sh.entries, r.entries)) { showToast(tx('cloud.rowsOnly'), { warn: true }); return; }
+        if (!force) r.entries = spreadChains(s, f, at.sheet, sh, r.entries);
         pushSnap({ file: at.file, id: docId(f), doc: f, sheet: at.sheet, keys: [] });
         replaceSheet(at.file, at.sheet, r.entries);
         return;
@@ -1381,6 +1422,7 @@ export const useStore = create<Store>((set, get) => {
         if ([...old.keys()].some((u) => !r.entries.some((e) => e.uid === u))) { showToast(tx('ai.locked')); return; }
         r.entries = r.entries.map((e) => old.get(e.uid) ?? e);
       }
+      if (!force) r.entries = spreadChains(s, s.project.files[s.file], sheetIdx, sheet, r.entries);
       pushUndo();
       replaceSheet(s.file, sheetIdx, r.entries);
       if (r.keys?.length) {
@@ -1434,14 +1476,15 @@ export const useStore = create<Store>((set, get) => {
       return n;
     },
 
-    aiPatch(fid, sheet, uid, fn) {
+    aiPatch(fid, sheet, uid, fn, spread) {
       const p = get().project;
       const fi = p?.files.findIndex((f) => f.fid === fid) ?? -1;
       const sh = fi >= 0 ? p!.files[fi].sheets[sheet] : undefined;
       if (!sh) return;
       const i = sh.entries.findIndex((e) => e.uid === uid);
       if (i < 0) return;
-      replaceSheet(fi, sheet, sh.entries.map((e, k) => (k === i ? fn(e) : e)));
+      const next = sh.entries.map((e, k) => (k === i ? fn(e) : e));
+      replaceSheet(fi, sheet, spread ? spreadChains(get(), p!.files[fi], sheet, sh, next) : next);
     },
 
     setTagSettings(tag, patch) {

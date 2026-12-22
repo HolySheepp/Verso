@@ -9,8 +9,7 @@ import { TextMarks, type MarkRange } from './TextMarks';
 import { useSearchCtx } from '../state/useSearchCtx';
 import { rangesIn } from '../model/advSearch';
 import { useActiveTerms, useCurrentHits } from '../state/dictHits';
-import { skipInsert } from '../state/skipInsert';
-import { skipLabel } from '../model/skipTerm';
+import { matchIndex, skipInsert } from '../state/skipInsert';
 import { locateIssues } from '../model/checks';
 import { effectiveStd } from '../model/length';
 import { STAMP_EXCLUDE, currentOf, currentStamp, showToast, useStore, useStorePick, visibleIssues, currentFileStd, setsOn, setKey, sheetLayout, checkText, currentProjectOf } from '../state/store';
@@ -159,7 +158,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   };
   const hitRanges = useMemo<MarkRange[]>(() => [
     // 字典命中詞：裡面的標籤挖掉（標籤自己另外標，才不會被蓋住）；關掉命中高亮時不畫（也不能點）
-    ...(hitMarks ? hits : []).flatMap((h, i) => h.spans.flatMap((sp, j) => cutOut(sp, tags).map((p) => ({ ...p, kind: 'hit' as const, ref: i * 1000 + j, on: hover?.hit === i && hover.span === j })))),
+    ...(hitMarks ? hits : []).flatMap((h, i) => h.spans.flatMap((sp, j) => cutOut(sp, tags).map((p) => ({ ...p, kind: 'hit' as const, ref: i * 1000 + j, on: hover?.hit === i && (h.skip ? matchIndex(h.skip, hover.span) === matchIndex(h.skip, j) : hover.span === j) })))),
     // 標籤：編號從 TAG_REF 開始（跟命中詞分開）
     ...tags.map((t, k) => ({ start: t.start, end: t.end, kind: 'hit' as const, ref: (TAG_REF + k) * 1000, on: !!hotTag && srcKeys[k] === hotTag })),
   ], [hits, hitMarks, tags, hover?.hit, hover?.span, chainView, hotTag, srcKeys]);
@@ -592,15 +591,17 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   }, []);
   /** 插入命中詞的譯名：高級詞條照方框規則組出譯文 */
   const insertHit = (hit: (typeof hits)[number], span: number) => {
-    if (!hit.skip) { insertTerm(altRef.current.termText(hit, span)); return; }
-    // 第幾個底線 → 第幾處命中
-    let n = span, m = hit.skip[0];
-    for (const x of hit.skip) { if (n < x.fixed.length) { m = x; break; } n -= x.fixed.length; }
-    const ta = altRef.current.tgtEl;
-    const selected = ta ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : '';
-    const r = skipInsert(hit.term.en, altRef.current.src, m, selected, altRef.current.terms, altRef.current.current);
+    const r = altRef.current.hitText(hit, span, hit.term);
     insertTerm(r.text, r.slots);
   };
+  /** 點命中詞會插入的譯文（提示框顯示的也是這個）；高級詞條照方框規則組出譯文 */
+  function hitText(hit: (typeof hits)[number], span: number, g: (typeof hits)[number]['term']): { text: string; slots: { start: number; end: number }[] } {
+    if (!hit.skip) return { text: termText(hit, span, g), slots: [] };
+    const m = hit.skip[matchIndex(hit.skip, span)];
+    const ta = verify ? modEl : tgtEl;
+    const selected = ta ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : '';
+    return skipInsert(g.en, srcShown, m, selected, activeTerms, currentProjectOf(useStore.getState()), g.term);
+  }
 
   // Ctrl+數字用：目前原文裡的參數標籤
   const tagRef = useRef(allTags);
@@ -639,10 +640,10 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
    * 要插入的譯名：詞條裡有參數標籤時（技能的詞條存的是拿掉數字的標籤），換成原文命中那一段裡的實際標籤，
    * 例如詞條「造成{#}傷害 → Deals {#} damage」、原文命中「造成{12#}傷害」→ 插入「Deals {12#} damage」
    */
-  function termText(hit: (typeof hits)[number], span: number): string {
+  function termText(hit: (typeof hits)[number], span: number, g = hit.term): string {
     const sp = hit.spans[span] ?? hit.spans[0];
     const piece = sp ? srcShown.slice(sp.start, sp.end) : '';
-    return /\d/.test(piece) && tagSpans(piece).length ? fillTemplate(hit.term.en, piece, { src: hit.term.term, tgt: hit.term.en }) : hit.term.en;
+    return /\d/.test(piece) && tagSpans(piece).length ? fillTemplate(g.en, piece, { src: g.term, tgt: g.en }) : g.en;
   }
   // 點命中詞：和快捷鍵一樣插入譯名（譯文框不能編輯時照一般的點擊）
   const onSrcDown = (ev: React.MouseEvent) => {
@@ -664,8 +665,8 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
 
   // Alt+1、Alt+2…：把原文第幾個命中詞的譯名放進譯文框；有框選文字就取代
   const putText = (v: string, caret: number) => (verify ? onModValue(v, caret) : onTarget(v));
-  const altRef = useRef({ hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert, termText, insertHit, src: srcShown, terms: activeTerms, current: currentProjectOf(useStore.getState()) });
-  altRef.current = { hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert, termText, insertHit, src: srcShown, terms: activeTerms, current: currentProjectOf(useStore.getState()) };
+  const altRef = useRef({ hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert, insertHit, hitText });
+  altRef.current = { hits, tgtEl: verify ? modEl : tgtEl, onTarget: putText, ok: canInsert, insertHit, hitText };
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || !/^Digit[1-9]$/.test(ev.code)) return;
@@ -828,7 +829,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
               </div>
             )}
             {hover && hits[hover.hit] && (
-              <div className="hit-tip" style={{ left: hover.x, top: hover.y - 2 }}>{[...new Set(hits[hover.hit].terms.map((t) => skipLabel(t.en)))].join(' / ')}</div>
+              <div className="hit-tip" style={{ left: hover.x, top: hover.y - 2 }}>{[...new Set(hits[hover.hit].terms.map((t) => hitText(hits[hover.hit], hover.span, t).text))].join(' / ')}</div>
             )}
             {hover && hover.hit >= TAG_REF && tags[hover.hit - TAG_REF] && (
               <div className="hit-tip" style={{ left: hover.x, top: hover.y - 2 }}>{tx('sets.insertTag')}</div>

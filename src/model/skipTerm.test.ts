@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatSkip, hasBox, parseSkip, skipLabel } from './skipTerm';
-import { findHits } from '../state/dictHits';
+import { findHits, findSkillHits } from '../state/dictHits';
 import type { GlossaryTerm } from './types';
 
 const g = (term: string, en = 'x'): GlossaryTerm => ({ id: term, term, en, dict: 'D', note: '', proj: 'P' });
@@ -48,5 +48,13 @@ describe('插入譯文', () => {
     expect(r.text).toBe('give Holy Sword to 亞瑟 and 空');
     expect(r.slots).toEqual([{ start: 19, end: 21 }]);
     expect(skipInsert('give [...1:XT]', src, m, 'it', terms).text).toBe('give it');
+  });
+  it('固定文字的標籤換成原文的', async () => {
+    const { skipInsert } = await import('../state/skipInsert');
+    const term = '使自身獲得{G}層【[...1:LST]】，最多{G}層';
+    const src = '使自身獲得{1G}層【防火線】，最多{2G}層';
+    const m = findSkillHits(src, [g(term)])[0].skip![0];
+    const r = skipInsert('Gain {G} stack(s) of [...1:T], up to {G} stack(s).', src, m, '', [g('防火線', 'Fireline')], undefined, term);
+    expect(r.text).toBe('Gain {1G} stack(s) of Fireline, up to {2G} stack(s).');
   });
 });

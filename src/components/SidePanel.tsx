@@ -50,6 +50,19 @@ export function ProjTag({ name }: { name: string }) {
   );
 }
 
+/** 太長的詞條只留頭尾，中間用省略號（中日韓字算兩格）；滑鼠移上去看全文 */
+export function midCut(s: string, max: number): string {
+  const w = (c: string) => (c.charCodeAt(0) >= 0x2e80 ? 2 : 1);
+  let total = 0;
+  for (const c of s) total += w(c);
+  if (total <= max) return s;
+  const chars = [...s], half = (max - 1) / 2;
+  let a = 0, wa = 0, b = chars.length, wb = 0;
+  while (a < chars.length && wa + w(chars[a]) <= half) wa += w(chars[a++]);
+  while (b > a && wb + w(chars[b - 1]) <= half) wb += w(chars[--b]);
+  return chars.slice(0, a).join('').trimEnd() + ' … ' + chars.slice(b).join('').trimStart();
+}
+
 function TermCard({ g, altKey }: { g: GlossaryTerm; altKey?: number }) {
   const c = useContext(CompactCtx);
   const lh = c ? 1.35 : 1.5;
@@ -63,7 +76,7 @@ function TermCard({ g, altKey }: { g: GlossaryTerm; altKey?: number }) {
     <div className="card" style={compactCard(c)}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <span style={{ fontSize: fz(c ? 13 : 15), fontWeight: 500 }}>{skipLabel(g.term)}</span>
+          <span title={skipLabel(g.term)} style={{ fontSize: fz(c ? 13 : 15), fontWeight: 500, minWidth: 0, overflowWrap: 'anywhere' }}>{midCut(skipLabel(g.term), 50)}</span>
           {altKey && <span className="mono" title={tx('side.006', { altKey })} style={{ fontSize: fz(10.5), color: 'var(--mute)', padding: '1px 5px', border: '1px solid var(--line3)', borderRadius: 4 }}>Alt+{altKey}</span>}
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -74,7 +87,7 @@ function TermCard({ g, altKey }: { g: GlossaryTerm; altKey?: number }) {
         }}>{g.dict}</span>
         </span>
       </div>
-      <div style={{ fontSize: fz(shrink(c, 14)), lineHeight: lh, color: 'var(--accent3)' }}>{skipLabel(g.en)}</div>
+      <div title={skipLabel(g.en)} style={{ fontSize: fz(shrink(c, 14)), lineHeight: lh, color: 'var(--accent3)', overflowWrap: 'anywhere' }}>{midCut(skipLabel(g.en), 90)}</div>
       <div style={{ fontSize: fz(shrink(c, 12)), lineHeight: lh, color: 'var(--text2)', paddingRight: 56 }}>{g.note || '—'}</div>
       <button type="button" className="ib" aria-label={tx('side.007', { term: g.term })} title={tx('side.008')}
         onClick={() => set({ termDraft: { id: g.id, term: g.term, en: g.en, note: g.note, dict: g.dict, proj: g.proj } })}

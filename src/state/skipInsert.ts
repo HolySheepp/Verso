@@ -1,6 +1,6 @@
 // 高級詞條（有略過文字的方框）插入譯文：方框照規則換成選取的文字、專有名詞的譯名或原文略過的那段
 import { parseSkip, type SkipMatch } from '../model/skipTerm';
-import { tagSpans } from '../model/entrySets';
+import { fillTemplate, tagSpans } from '../model/entrySets';
 import { tx } from '../i18n';
 import { findHits } from './dictHits';
 import type { GlossaryTerm } from '../model/types';
@@ -33,14 +33,25 @@ export function properNames(text: string, terms: GlossaryTerm[], current?: strin
 
 /**
  * 組出要插入的譯文：en 是詞條譯文（含方框），m 是原文命中的那一處，selected 是譯文框選取的文字。
- * 譯文方框的編號就是對應原文第幾個；原文沒有那個方框的填「空」
+ * 譯文方框的編號就是對應原文第幾個；原文沒有那個方框的填「空」。
+ * term 是詞條原文：固定文字裡的參數標籤換成原文命中那段的實際標籤（{G} → {1G}）
  */
-export function skipInsert(en: string, src: string, m: SkipMatch, selected: string, terms: GlossaryTerm[], current?: string): SkipInsert {
+export function skipInsert(en: string, src: string, m: SkipMatch, selected: string, terms: GlossaryTerm[], current?: string, term?: string): SkipInsert {
   let text = '';
   const slots: SkipInsert['slots'] = [];
   let usedSel = false;
-  for (const p of parseSkip(en)) {
-    if (p.t === 'text') { text += p.v; continue; }
+  const parts = parseSkip(en);
+  // 固定文字的標籤：方框先換成記號，整段一起對照填，再拆回每一段
+  const PH = '\u0000';
+  const texts = (ps: ReturnType<typeof parseSkip>) => ps.flatMap((p) => (p.t === 'text' ? [p.v] : [])).join(PH);
+  const srcFixed = m.fixed.map((f) => src.slice(f.start, f.end)).join(PH);
+  const filled = (tagSpans(srcFixed).length
+    ? fillTemplate(parts.map((p) => (p.t === 'text' ? p.v : PH)).join(''), srcFixed, term ? { src: texts(parseSkip(term)), tgt: texts(parts) } : undefined)
+    : parts.map((p) => (p.t === 'text' ? p.v : PH)).join('')).split(PH);
+  let seg = 0;
+  for (const p of parts) {
+    if (p.t === 'text') { text += filled[seg] ?? p.v; continue; }
+    seg++;
     const g = m.gaps.get(p.n);
     if (!g) { text += tx('dict.skipEmpty'); continue; }
     const piece = src.slice(g.start, g.end);
@@ -52,4 +63,11 @@ export function skipInsert(en: string, src: string, m: SkipMatch, selected: stri
     text += piece;
   }
   return { text, slots };
+}
+
+/** 高級詞條的第幾個底線（固定文字）屬於第幾處命中 */
+export function matchIndex(skip: SkipMatch[], span: number): number {
+  let n = span;
+  for (let i = 0; i < skip.length; i++) { if (n < skip[i].fixed.length) return i; n -= skip[i].fixed.length; }
+  return 0;
 }

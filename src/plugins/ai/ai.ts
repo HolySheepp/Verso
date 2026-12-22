@@ -18,7 +18,7 @@ import { PACK } from '../../i18n/lang';
 import { dictKey, projectTag, type Entry, type GlossaryTerm } from '../../model/types';
 import { findHits, findSkillHits, foldText } from '../../state/dictHits';
 import { hasBox, skipLabel, type SkipMatch } from '../../model/skipTerm';
-import { checkText, fileStdFor, currentOf, currentProjectOf, dictEnabledIn, setsOn, shownSrc, showToast, useStore, withSugg } from '../../state/store';
+import { chainRows, checkText, fileStdFor, currentOf, currentProjectOf, dictEnabledIn, setsOn, shownSrc, showToast, useStore, withSugg } from '../../state/store';
 
 /** 整句換掉的程度：新舊譯文相似度低於這個，就放進「建議翻譯」，不放修改框 */
 const BIG_CHANGE = 0.5;
@@ -297,7 +297,7 @@ function callTool(name: string, args: Record<string, unknown>): unknown {
   }
   if (name === 'undo_change') {
     const b = j.before[e.uid];
-    aiPatch(j.fid, j.sheet, e.uid, (x) => ({ ...x, tgt: b.tgt, ver: b.ver, sugg: b.sugg, mark: b.mark, keptMark: b.keptMark, pending: b.pending }));
+    aiPatch(j.fid, j.sheet, e.uid, (x) => ({ ...x, tgt: b.tgt, ver: b.ver, sugg: b.sugg, mark: b.mark, keptMark: b.keptMark, pending: b.pending }), true);
     delete j.wrote[e.uid];
     delete j.notes[e.uid];
     progress(j);
@@ -312,7 +312,7 @@ function callTool(name: string, args: Record<string, unknown>): unknown {
     const filled = fresh ? !fresh.tgt.trim() : !e.tgt.trim();
     aiPatch(j.fid, j.sheet, e.uid, (x) => (filled
       ? { ...x, tgt: text, pending: false, mark: 'ai' }
-      : { ...withEdits(x, text), mark: 'ai' }));
+      : { ...withEdits(x, text), mark: 'ai' }), true);
     j.wrote[e.uid] = 'tgt';
     progress(j);
     return 'ok';
@@ -537,7 +537,9 @@ async function launchAi(s: ReturnType<typeof useStore.getState>, mode: 'translat
   const sheetIdx = cur0.sheetIdx;
   const pairs = indices.map((i) => ({ i, e: sheet.entries[i] })).filter((x) => x.e);
   const list = pairs.map((x) => x.e);
-  job = { fid, sheet: sheetIdx, mode, indices: pairs.map((x) => x.i), uids: list.map((e) => e.uid), before: Object.fromEntries(list.map((e) => [e.uid, e])), wrote: {}, notes: {}, reached: 0 };
+  // 收起的技能串只交給 AI 代表的那一條，寫回時套到整串：整串的條目都記下改之前的樣子（復原用）
+  const spread = chainRows(fresh, doc, sheetIdx, sheet, pairs.map((x) => x.i)).map((i) => sheet.entries[i]).filter(Boolean);
+  job = { fid, sheet: sheetIdx, mode, indices: pairs.map((x) => x.i), uids: list.map((e) => e.uid), before: Object.fromEntries([...spread, ...list].map((e) => [e.uid, e])), wrote: {}, notes: {}, reached: 0 };
   const model = ps.model || 'opus', effort = ps.effort || 'medium';
   try {
     useStore.setState({ aiBusy: true, aiLocked: job.uids });

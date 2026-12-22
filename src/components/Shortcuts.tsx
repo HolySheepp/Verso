@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { currentOf, useStore, visibleRows } from '../state/store';
+import { chainRows, currentOf, useStore, visibleRows } from '../state/store';
 import { HOLD_ACTIONS, actionFor, comboOf, createTabHold, type ActionId } from '../model/shortcuts';
 import { effectiveMark } from '../model/marks';
 import { markMenuIds } from './MarkMenu';
@@ -256,7 +256,10 @@ export function Shortcuts() {
           // 清除選取的格子（沒特別選時就是這條的譯文）；檢視模式不能改
           if (s.mode === 'view') break;
           const keys = visibleKeys(s, sel);
-          s.editSheet((es) => ({ entries: clearCells(es, keys), keys }));
+          // 收起的條目串：清除整串
+          const { fileDoc, sheetIdx, sheet } = currentOf(s);
+          const all = keys.flatMap((x) => { const { i, c } = parseKey(x); return chainRows(s, fileDoc, sheetIdx, sheet, [i]).map((j) => cellKey(j, c)); });
+          s.editSheet((es) => ({ entries: clearCells(es, all), keys }));
           break;
         }
         case 'deleteCells': {

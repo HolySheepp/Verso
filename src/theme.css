@@ -226,4 +226,6 @@ mark.tm-gap[data-on]::before{left:-4px;width:8px;opacity:1;background:var(--acc-
 .vl .sk-box{background:#dde1e8;color:#2a2f3a}
 .vd .sk-box-x{background:#5a4a2a;color:#f3d7a0}
 .vl .sk-box-x{background:#f3e2bf;color:#6b4a10}
+.sk-box.sk-drag{opacity:.45}
+.sk-nl{color:var(--mute);font-size:.9em;margin:0 1px;user-select:none;pointer-events:none}
 .sk-field:empty::before{content:attr(data-placeholder);color:var(--mute3);pointer-events:none}

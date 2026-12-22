@@ -1,8 +1,8 @@
-import { SkipField, lastSkipField } from './SkipField';
+import { SkipField, lastSkipField, type SkipFieldHandle } from './SkipField';
 import { srcBoxes } from '../model/skipTerm';
 import { tx } from '../i18n';
 import { MAX_CELL_CHARS, fitsCell } from '../model/names';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useStore, type TermDraft } from '../state/store';
 import { DictPicker, NEW, ProjectPicker, firstDict, nameError, picked } from './Pickers';
 import { IconGear, IconTrash, IconWinClose } from './icons';
@@ -29,7 +29,8 @@ function TermForm({ init }: { init: TermDraft }) {
   const [dictSel, setDictSel] = useState(hasDict ? init.dict : init.dict ? NEW : firstDict(init.proj));
   const [newDict, setNewDict] = useState(hasDict ? '' : init.dict);
 
-  const patch = (p: Partial<TermDraft>) => setD({ ...d, ...p });
+  const patch = (p: Partial<TermDraft>) => setD((x) => ({ ...x, ...p }));
+  const srcRef = useRef<SkipFieldHandle>(null), tgtRef = useRef<SkipFieldHandle>(null);
   const close = () => set({ termDraft: null });
   const projName = picked(projSel, newProj);
   const dictName = picked(dictSel, newDict);
@@ -41,7 +42,7 @@ function TermForm({ init }: { init: TermDraft }) {
 
   return (
     <div className="scrim" style={{ zIndex: 45 }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="verso-term-title" className="dialog" style={{ width: 560, minWidth: 420, maxWidth: 'calc(100vw - 48px)', resize: 'horizontal', overflow: 'hidden', boxShadow: '0 24px 64px rgba(0,0,0,0.45)' }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="verso-term-title" className="dialog" style={{ width: 780, minWidth: 420, maxWidth: 'calc(100vw - 48px)', resize: 'horizontal', overflow: 'hidden', boxShadow: '0 24px 64px rgba(0,0,0,0.45)' }}>
         <div style={{ height: 52, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px 0 20px', borderBottom: '1px solid var(--line)' }}>
           <h2 id="verso-term-title" style={{ margin: 0, fontSize: fz(15), fontWeight: 600 }}>{d.id ? tx('term.001') : tx('term.002')}</h2>
           <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -59,13 +60,13 @@ function TermForm({ init }: { init: TermDraft }) {
                 <label htmlFor="verso-g-term" style={labelS}>{tx('term.004')}</label>
                 <SkipInsertButton fallback="verso-g-term" />
               </div>
-              <SkipField id="verso-g-term" side="src" ariaLabel={tx('term.004')} value={d.term} onChange={(v) => patch({ term: v.slice(0, MAX_CELL_CHARS) })} placeholder={tx('term.005')} autoFocus style={termBox} />
+              <SkipField ref={srcRef} partner={() => tgtRef.current} id="verso-g-term" side="src" ariaLabel={tx('term.004')} value={d.term} onChange={(v) => patch({ term: v.slice(0, MAX_CELL_CHARS) })} placeholder={tx('term.005')} autoFocus style={termBox} />
             </div>
             <div style={col}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <label htmlFor="verso-g-en" style={labelS}>{tx('term.006')}</label>
               </div>
-              <SkipField id="verso-g-en" side="tgt" ariaLabel={tx('term.006')} srcBoxes={srcBoxes(d.term)} value={d.en} onChange={(v) => patch({ en: v.slice(0, MAX_CELL_CHARS) })} placeholder={tx('term.007')} style={termBox} />
+              <SkipField ref={tgtRef} partner={() => srcRef.current} id="verso-g-en" side="tgt" ariaLabel={tx('term.006')} srcBoxes={srcBoxes(d.term)} value={d.en} onChange={(v) => patch({ en: v.slice(0, MAX_CELL_CHARS) })} placeholder={tx('term.007')} style={termBox} />
             </div>
           </div>
           <div style={col}>
