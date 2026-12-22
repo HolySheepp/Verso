@@ -16,4 +16,8 @@ describe('AI 查字典', () => {
     const t = [{ term: '師父', en: 'Master', note: '弟子稱呼時' }, { term: '師父', en: 'Mentor', note: '' }] as unknown as GlossaryTerm[];
     expect(lookupGlossary(['師父'], t)[0].matches).toEqual([{ term: '師父', translations: ['Master', 'Mentor'], notes: [{ translation: 'Master', note: '弟子稱呼時' }] }]);
   });
+  it('高級詞條的方框寫成 [...]1', () => {
+    const t = [{ term: '把[...1:LS]給', en: 'give [...1:T]', note: '' }] as unknown as GlossaryTerm[];
+    expect(lookupGlossary(['給'], t)[0].matches).toEqual([{ term: '把[...]1給', translations: ['give [...]1'] }]);
+  });
 });

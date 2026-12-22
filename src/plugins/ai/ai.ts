@@ -17,6 +17,7 @@ import { AI_AUTHOR, aiNoteLine } from '../../model/aiNote';
 import { PACK } from '../../i18n/lang';
 import { dictKey, projectTag, type Entry, type GlossaryTerm } from '../../model/types';
 import { findHits, findSkillHits, foldText } from '../../state/dictHits';
+import { hasBox, skipLabel, type SkipMatch } from '../../model/skipTerm';
 import { checkText, fileStdFor, currentOf, currentProjectOf, dictEnabledIn, setsOn, shownSrc, showToast, useStore, withSugg } from '../../state/store';
 
 /** 整句換掉的程度：新舊譯文相似度低於這個，就放進「建議翻譯」，不放修改框 */
@@ -40,6 +41,7 @@ const TOOLS = [
       + 'and this batch of entries. Each entry has index, id, speaker, source text (src), current translation (tgt; it already includes the translator\'s edits that are not applied yet, and then tgt_before_edits is the translation without them), suggestion, note, '
       + 'extra (other columns of the sheet, as name and text; reference material to consider when translating and checking; left out when there are none), '
       + 'the 5 entries before and after it (context: id, speaker, src, tgt with edits applied, and suggestion when there is one, then tgt_before_edits too; entries that are themselves in this batch are left out of the context, look at them in entries), the glossary terms found in its source text (glossary: term, its required translations, and notes: the glossary\'s notes on when or how to use a translation, left out when there are none), '
+      + 'A glossary term with [...]1, [...]2… is a pattern: each [...]N stands for some text it skips over in the source, and matched_text gives the part of the source it matched. In its translations [...]N is where the translation of the text the source\'s [...]N skipped goes; a translation box whose number the term does not have stays empty. '
       + 'context_glossary (glossary terms found in the surrounding entries and the speakers but not in its own source text: names and terms you may need when the translation has to add words the source leaves out, such as an implied subject; left out when there are none), '
       + 'length_limit (max_lines the English must fit in, at the given width and font; null when there is no limit), '
       + 'checks (problems Verso\'s checks already find in the current translation, with the edits applied; for overflows also max_lines, lines_now and about_chars_to_cut) '
@@ -126,9 +128,12 @@ function activeTerms() {
 }
 
 /** 給 AI 的一個詞條：譯法，有備註時也帶上（哪個譯法的備註） */
-const glossItem = (term: string, ts: GlossaryTerm[]) => {
-  const notes = ts.filter((t) => t.note?.trim()).map((t) => ({ translation: t.en, note: t.note.trim() }));
-  return { term, translations: [...new Set(ts.map((t) => t.en))], ...(notes.length ? { notes } : {}) };
+const glossItem = (term: string, ts: GlossaryTerm[], hit?: { src: string; skip?: SkipMatch[] }) => {
+  // 高級詞條（有略過文字的方框）：方框寫成 [...]1，另外給原文裡命中的那幾段
+  const show = (s: string) => (hasBox(s) ? skipLabel(s) : s);
+  const notes = ts.filter((t) => t.note?.trim()).map((t) => ({ translation: show(t.en), note: t.note.trim() }));
+  const matched = hit?.skip?.map((m) => hit.src.slice(m.start, m.end));
+  return { term: show(term), translations: [...new Set(ts.map((t) => show(t.en)))], ...(notes.length ? { notes } : {}), ...(matched?.length ? { matched_text: matched } : {}) };
 };
 
 /** 查字典：一樣的詞（不分大小寫、全形半形），沒有的話是包含它或被它包含的詞條，每個詞最多 10 條 */
@@ -251,7 +256,7 @@ function getTask(j: Job, offset = 0, limit = BATCH) {
         suggestion: e.sugg, note: e.note, ...extraOf(e),
         context_before: ctx(Math.max(0, row - CONTEXT), row),
         context_after: ctx(row + 1, row + 1 + CONTEXT),
-        glossary: hits.map((h) => glossItem(h.term.term, h.terms)),
+        glossary: hits.map((h) => glossItem(h.term.term, h.terms, { src: shownSrc(e), skip: h.skip })),
         ...(near.length ? { context_glossary: near.map((h) => glossItem(h.term.term, h.terms)) } : {}),
         length_limit: limitOf(stdOf(j, e)),
         ...checksOf(j, e),
