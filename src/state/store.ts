@@ -1,5 +1,6 @@
 import { tx, dictVersion } from '../i18n';
 import { AI_AUTHOR } from '../model/aiNote';
+import { DEFAULT_DICT, type DictSettings } from '../model/skipTerm';
 import { bootLang } from '../i18n/lang';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
@@ -315,6 +316,8 @@ interface State {
   tmAuto: boolean;
   /** 快速搜尋（開發者選項）：開關、快捷鍵、圓環選單的格子 */
   quickSearch: QuickSearch;
+  /** 字典設定：功能開關、命中高亮、略過文字方框的默認勾選 */
+  dictSettings: DictSettings;
   /** 快速搜尋的管理視窗開著 */
   qsManage: boolean;
   /** 翻譯記憶：手動勾選要查的專案記憶，key 是「目前專案>記憶的專案」（沒設定的照預設：目前專案和共用） */
@@ -1266,6 +1269,7 @@ export const useStore = create<Store>((set, get) => {
     tmMin: 65,
     tmAuto: false,
     quickSearch: DEFAULT_QS,
+    dictSettings: DEFAULT_DICT,
     qsManage: false,
     tmOverrides: {},
     general: DEFAULT_GENERAL,

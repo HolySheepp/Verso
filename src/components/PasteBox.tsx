@@ -11,6 +11,8 @@ import { cellFontCss, fz, overflowOf } from '../model/fonts';
 import { useStore } from '../state/store';
 import { CellText } from './CellText';
 import { maxOf, minOf } from '../model/num';
+import { SkipField, type SkipSide } from './SkipField';
+import { skipLabel, srcBoxes } from '../model/skipTerm';
 
 /** 方框裡選到的東西：幾行（同一欄裡），或整欄 */
 export type BoxSel = { rows: number[]; anchor: number } | 'col';
@@ -31,6 +33,9 @@ interface Props {
   required?: boolean;
   /** 至少顯示幾行（不夠的補空白行，可以直接編輯）；沒給時，還沒貼的欄放 20 行 */
   minRows?: number;
+  /** 字典的原文／譯文欄：可以放略過文字的方框；skipSrc 是譯文欄旁邊的原文欄（對應原文第幾個方框） */
+  skip?: SkipSide;
+  skipSrc?: Col | null;
   /** 一打開就捲到最下面（放在 PasteGrid 裡時由 PasteGrid 決定） */
   atBottom?: boolean;
 }
@@ -112,9 +117,9 @@ const toTsv = (rows: string[]) => rows.map((r) => (/[\n\t"]/.test(r) ? `"${r.rep
  * 傳進來的函式每次都是新的，所以不比較它們（它們用的都是會拿最新狀態的寫法）。
  */
 export const PasteBox = memo(PasteBoxImpl, (a, b) =>
-  a.label === b.label && a.col === b.col && a.selected === b.selected && a.fontSlot === b.fontSlot && a.required === b.required && a.minRows === b.minRows);
+  a.label === b.label && a.col === b.col && a.selected === b.selected && a.fontSlot === b.fontSlot && a.required === b.required && a.minRows === b.minRows && a.skip === b.skip && a.skipSrc === b.skipSrc);
 
-function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, onSelect, fontSlot, required, minRows, atBottom }: Props) {
+function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, onSelect, fontSlot, required, minRows, atBottom, skip, skipSrc }: Props) {
   const g = useContext(GridCtx);
   // 還沒貼：顯示 20 行空白；有給 minRows 時補到那麼多行。補上的行跟一般的行一樣操作，改了之後才變成真的
   const realN = real?.rows.length ?? 0;
@@ -336,7 +341,22 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
             }}
             style={{ position: 'relative', zIndex: editing?.i === i ? 2 : 1, height: ROW_H, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 6, padding: '2px 8px 2px 4px', fontSize: fz(12.5), lineHeight: 1.5 }}>
             <span className="mono" style={{ width: digits + 'ch', flexShrink: 0, textAlign: 'right', fontSize: fz(10.5), color: 'var(--mute3)', lineHeight: '19px' }}>{i + 1}</span>
-            {editing?.i === i ? (
+            {editing?.i === i && skip ? (
+              <span style={{ flexGrow: 1, minWidth: 0, alignSelf: 'stretch', position: 'relative' }}>
+              <SkipField className="pb-edit" side={skip} srcBoxes={srcBoxes(skipSrc?.rows[i] ?? '')} value={editing.text} autoFocus ariaLabel={label}
+                onChange={(v) => setEditing({ i, text: v.slice(0, MAX_CELL_CHARS) })}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey) { ev.preventDefault(); commit(); focusSink(); }
+                  if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); setEditing(null); focusSink(); }
+                }}
+                onBlur={commit}
+                style={{
+                  position: 'absolute', left: 0, right: 0, top: -2, minHeight: 0,
+                  padding: '1px 6px', boxSizing: 'border-box', lineHeight: 1.5,
+                  background: 'var(--panel)', border: '1px solid var(--accent)', borderRadius: 4, color: 'var(--text)', fontSize: fz(12.5),
+                }} />
+              </span>
+            ) : editing?.i === i ? (
               // 多行的編輯框浮在下面的行上，不把這一行撐高（行高固定，撐高了就對不齊）
               <span style={{ flexGrow: 1, minWidth: 0, alignSelf: 'stretch', position: 'relative' }}>
               <textarea maxLength={MAX_CELL_CHARS} className="pb-edit" ref={focusOnMount} value={editing.text} spellCheck={false}
@@ -354,10 +374,10 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
                 }} />
               </span>
             ) : font && r ? (
-              <CellText mode={ovf === 'wrap' || (ovf === 'shrink' && !boxW) ? 'ellipsis' : ovf} fontSize={font.size} fit={boxW ? { width: fitW, font: fitFont, text: r.replace(/\n/g, ' ↵ ') } : undefined} style={{ fontFamily: font.family, color: 'var(--text)', lineHeight: 1.5 }}>{r.replace(/\n/g, ' ↵ ')}</CellText>
+              <CellText mode={ovf === 'wrap' || (ovf === 'shrink' && !boxW) ? 'ellipsis' : ovf} fontSize={font.size} fit={boxW ? { width: fitW, font: fitFont, text: (skip ? skipLabel(r) : r).replace(/\n/g, ' ↵ ') } : undefined} style={{ fontFamily: font.family, color: 'var(--text)', lineHeight: 1.5 }}>{(skip ? skipLabel(r) : r).replace(/\n/g, ' ↵ ')}</CellText>
             ) : (
               <span style={{ minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', color: r ? 'var(--text)' : 'var(--mute3)' }}>
-                {r ? r.replace(/\n/g, ' ↵ ') : '—'}
+                {r ? (skip ? skipLabel(r) : r).replace(/\n/g, ' ↵ ') : '—'}
               </span>
             )}
           </div>

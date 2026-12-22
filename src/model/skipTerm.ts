@@ -5,6 +5,9 @@
 
 export type SkipRule = 'L' | 'S' | 'X' | 'T';
 export const SKIP_RULES: SkipRule[] = ['L', 'S', 'X', 'T'];
+/** 字典設定（只存在自己的電腦）：字典功能、命中高亮、略過文字方框的默認勾選 */
+export interface DictSettings { on: boolean; highlight: boolean; skipSrc: SkipRule[]; skipTgt: SkipRule[] }
+export const DEFAULT_DICT: DictSettings = { on: true, highlight: true, skipSrc: ['L', 'S'], skipTgt: ['T'] };
 export type SkipPart = { t: 'text'; v: string } | { t: 'box'; n: number; rules: SkipRule[] };
 
 const BOX = /(\\?)\[(?:\.\.\.|…)(\d+):([LSXT]*)\]/g;
@@ -36,6 +39,9 @@ export function parseSkip(s: string): SkipPart[] {
 export function formatSkip(parts: SkipPart[]): string {
   return parts.map((p) => (p.t === 'box' ? `[...${p.n}:${SKIP_RULES.filter((r) => p.rules.includes(r)).join('')}]` : p.v.replace(BOX, (m0, esc) => (esc ? '\\' + m0 : '\\' + m0)))).join('');
 }
+
+/** 原文裡有哪些方框編號 */
+export const srcBoxes = (term: string) => parseSkip(term).flatMap((p) => (p.t === 'box' ? [p.n] : []));
 
 /** 畫面上顯示的寫法：方框是 [...]1 */
 export function skipLabel(s: string): string {

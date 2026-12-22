@@ -7,6 +7,7 @@ import { dragWindow } from './windowDrag';
 import { handleUndoKeys, useUndoable } from './useUndo';
 import { alignGrow, fitsRows, pasteColumns, type Col } from '../model/paste';
 import { IconWinClose } from './icons';
+import { SkipInsertButton } from './TermDialog';
 import { fz } from '../model/fonts';
 
 /** 貼入字典：原文、譯文兩欄，建立新字典或加進現有字典 */
@@ -85,11 +86,13 @@ export function DictPasteDialog() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <label htmlFor="verso-dict-target" style={{ width: 28, fontSize: fz(12), color: 'var(--text2)', flexShrink: 0 }}>{tx('dictpaste.005')}</label>
             <DictPicker id="verso-dict-target" focus={projSel !== NEW} project={projName} sel={target} newName={newName} onSel={setTarget} onNewName={setNewName} width={180} />
+            <span style={{ flexGrow: 1 }} />
+            <SkipInsertButton />
           </div>
           <PasteGrid columns="1fr 1fr 1fr" style={{ flexGrow: 1 }}>
-            <PasteBox label={tx('dictpaste.006')} col={src} minRows={tailRows} onChange={setSrc} onPaste={(v, st) => spread('src', v, st)}
+            <PasteBox label={tx('dictpaste.006')} col={src} skip="src" minRows={tailRows} onChange={setSrc} onPaste={(v, st) => spread('src', v, st)}
               selected={selRow?.key === 'src' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'src', sel })} />
-            <PasteBox label={tx('dictpaste.007')} col={tgt} minRows={tailRows} onChange={setTgt} onPaste={(v, st) => spread('tgt', v, st)}
+            <PasteBox label={tx('dictpaste.007')} col={tgt} skip="tgt" skipSrc={src} minRows={tailRows} onChange={setTgt} onPaste={(v, st) => spread('tgt', v, st)}
               selected={selRow?.key === 'tgt' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'tgt', sel })} />
             <PasteBox label={tx('pastecol.004')} col={note} minRows={tailRows} onChange={setNote} onPaste={(v, st) => spread('note', v, st)}
               selected={selRow?.key === 'note' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'note', sel })} />

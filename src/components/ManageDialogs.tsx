@@ -14,6 +14,7 @@ import { fz } from '../model/fonts';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu } from './ContextMenu';
 import { PasteBox, PasteGrid, type BoxSel } from './PasteBox';
+import { SkipInsertButton } from './TermDialog';
 import { RenameInput } from './RenameInput';
 import { sheetNameError } from '../model/names';
 import { NEW, ProjectPicker, nameError, picked } from './Pickers';
@@ -589,11 +590,12 @@ function ManageDicts() {
             {!cur
               ? <div className="empty" style={{ margin: 20, flexGrow: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{tx('manage.055')}</div>
               : <>
-                <div style={{ padding: '14px 20px 0', fontSize: fz(13), color: 'var(--text2)' }}>{cur.project} / <span style={{ color: 'var(--text)', fontWeight: 600 }}>{cur.name}</span></div>
+                <div style={{ padding: '14px 20px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: fz(13), color: 'var(--text2)' }}><span>{cur.project} / <span style={{ color: 'var(--text)', fontWeight: 600 }}>{cur.name}</span></span><SkipInsertButton /></div>
                 <PasteGrid key={cur.project + '/' + cur.name} columns="1fr 1fr 1fr" atBottom style={{ flexGrow: 1, margin: '12px 0', padding: '0 20px' }}>
                   {EDIT_KEYS.map((k) => (
                     // 各欄補到一樣長、結尾多一行空白；一起捲動，打開時在最下面
                     <PasteBox key={cur.project + '/' + cur.name + k} label={EDIT_LABELS[k]} col={cols.value[k]} minRows={dictTail}
+                      skip={k === 'term' ? 'src' : k === 'en' ? 'tgt' : undefined} skipSrc={k === 'en' ? cols.value.term : undefined}
                       onChange={(c) => cols.commit({ ...cols.current.current, ...alignGrow(cols.current.current, k, c) })} onPaste={(v, st) => spread(k, v, st)}
                       selected={selRow?.key === k ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: k, sel })} />
                   ))}

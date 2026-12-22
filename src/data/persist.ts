@@ -44,6 +44,7 @@ export interface AppConfig {
   tmAuto?: boolean;
   /** 快速搜尋（開發者選項） */
   quickSearch?: import('../model/quickSearch').QuickSearch;
+  dictSettings?: import('../model/skipTerm').DictSettings;
   tmOverrides?: Record<string, boolean>;
   general?: import('../state/store').GeneralLayout;
   /** 檔案欄裡收合起來的專案 */

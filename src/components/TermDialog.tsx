@@ -1,4 +1,5 @@
-import { MultiField } from './MultiField';
+import { SkipField, lastSkipField } from './SkipField';
+import { srcBoxes } from '../model/skipTerm';
 import { tx } from '../i18n';
 import { MAX_CELL_CHARS, fitsCell } from '../model/names';
 import { useState } from 'react';
@@ -50,12 +51,17 @@ function TermForm({ init }: { init: TermDraft }) {
         <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={two}>
             <div style={col}>
-              <label htmlFor="verso-g-term" style={labelS}>{tx('term.004')}</label>
-              <MultiField id="verso-g-term" className="field" maxLength={MAX_CELL_CHARS} value={d.term} onChange={(e) => patch({ term: e.target.value })} placeholder={tx('term.005')} />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <label htmlFor="verso-g-term" style={labelS}>{tx('term.004')}</label>
+                <SkipInsertButton fallback="verso-g-term" />
+              </div>
+              <SkipField id="verso-g-term" side="src" ariaLabel={tx('term.004')} value={d.term} onChange={(v) => patch({ term: v.slice(0, MAX_CELL_CHARS) })} placeholder={tx('term.005')} autoFocus />
             </div>
             <div style={col}>
-              <label htmlFor="verso-g-en" style={labelS}>{tx('term.006')}</label>
-              <MultiField id="verso-g-en" className="field" maxLength={MAX_CELL_CHARS} value={d.en} onChange={(e) => patch({ en: e.target.value })} placeholder={tx('term.007')} />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <label htmlFor="verso-g-en" style={labelS}>{tx('term.006')}</label>
+              </div>
+              <SkipField id="verso-g-en" side="tgt" ariaLabel={tx('term.006')} srcBoxes={srcBoxes(d.term)} value={d.en} onChange={(v) => patch({ en: v.slice(0, MAX_CELL_CHARS) })} placeholder={tx('term.007')} />
             </div>
           </div>
           <div style={col}>
@@ -93,5 +99,15 @@ function TermForm({ init }: { init: TermDraft }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** 插入略過文字的方框：插到最後用的原文／譯文框（還沒點過就插到原文框） */
+export function SkipInsertButton({ fallback }: { fallback?: string }) {
+  return (
+    <button type="button" className="btn btn-ghost" aria-label={tx('dict.skipInsert')} title={tx('dict.skipInsert')}
+      onMouseDown={(ev) => ev.preventDefault()}
+      onClick={() => { const f = lastSkipField(); if (f) f.insertBox(); else if (fallback) document.getElementById(fallback)?.focus(); }}
+      style={{ height: 22, padding: '0 7px', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 6, fontSize: fz(11.5), lineHeight: 1 }}>[...]</button>
   );
 }
