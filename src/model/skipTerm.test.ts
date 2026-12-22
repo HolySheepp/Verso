@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { formatSkip, hasBox, parseSkip, skipLabel } from './skipTerm';
+import { findHits } from '../state/dictHits';
+import type { GlossaryTerm } from './types';
+
+const g = (term: string, en = 'x'): GlossaryTerm => ({ id: term, term, en, dict: 'D', note: '', proj: 'P' });
+
+describe('略過文字的方框', () => {
+  it('讀寫', () => {
+    expect(parseSkip('把[...1:LS]給[…2:T]')).toEqual([{ t: 'text', v: '把' }, { t: 'box', n: 1, rules: ['L', 'S'] }, { t: 'text', v: '給' }, { t: 'box', n: 2, rules: ['T'] }]);
+    expect(hasBox('\\[...1:LS]')).toBe(false);
+    expect(parseSkip('\\[...1:LS]')).toEqual([{ t: 'text', v: '[...1:LS]' }]);
+    expect(formatSkip(parseSkip('a\\[...1:LS]b[...2:]'))).toBe('a\\[...1:LS]b[...2:]');
+    expect(skipLabel('把[...1:LS]給')).toBe('把[...]1給');
+    expect(hasBox('[...1]')).toBe(false);
+  });
+  it('命中：照順序、取最近、中間要有字', () => {
+    const t = [g('把[...1:LS]給')];
+    const h = findHits('他把劍給了我，又把書給你', t);
+    expect(h).toHaveLength(1);
+    expect(h[0].skip!.map((m) => [m.start, m.end])).toEqual([[1, 4], [8, 11]]);
+    expect(h[0].spans).toEqual([{ start: 1, end: 2 }, { start: 3, end: 4 }, { start: 8, end: 9 }, { start: 10, end: 11 }]);
+    expect(findHits('把給', t)).toHaveLength(0);
+    // 取最近的一段
+    expect(findHits('把a把b給', t)[0].skip![0].start).toBe(2);
+  });
+  it('跨換行、跨句子', () => {
+    expect(findHits('把劍\n給', [g('把[...1:S]給')])).toHaveLength(0);
+    expect(findHits('把劍\n給', [g('把[...1:L]給')])).toHaveLength(1);
+    expect(findHits('把劍。給', [g('把[...1:L]給')])).toHaveLength(0);
+    expect(findHits('把劍。給', [g('把[...1:LS]給')])).toHaveLength(1);
+  });
+  it('中間的詞照樣命中', () => {
+    const h = findHits('把聖劍給他', [g('把[...1:LS]給'), g('聖劍')]);
+    expect(h.map((x) => x.term.term)).toEqual(['把[...1:LS]給', '聖劍']);
+  });
+});

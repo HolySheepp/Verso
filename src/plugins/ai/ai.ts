@@ -239,8 +239,10 @@ function getTask(j: Job, offset = 0, limit = BATCH) {
       const hits = find(shownSrc(e), terms, current);
       // 前後文和說話者命中、這條原文沒有的詞條：譯文要補原文沒寫的詞（例如省略的主詞）時用
       const own = new Set(hits.map((h) => h.term.term));
-      const around = [e.speaker, ...sheet.entries.slice(Math.max(0, row - CONTEXT), row + 1 + CONTEXT).flatMap((x) => [x.speaker, shownSrc(x)])].filter(Boolean).join('\n');
-      const near = find(around, terms, current).filter((h) => !own.has(h.term.term));
+      // 逐段比對（高級詞條的略過文字不能跨條目命中），同一個詞只留一次
+      const around = [e.speaker, ...sheet.entries.slice(Math.max(0, row - CONTEXT), row + 1 + CONTEXT).flatMap((x) => [x.speaker, shownSrc(x)])].filter(Boolean);
+      const seen = new Set(own);
+      const near = around.flatMap((t) => find(t, terms, current)).filter((h) => { if (seen.has(h.term.term)) return false; seen.add(h.term.term); return true; });
       return {
         // 有還沒套用的修改：tgt 給修改後的句子（檢查結果也是照這句算），原句另外給
         index: i, id: e.id, speaker: e.speaker, src: shownSrc(e), tgt: editedOf(e) ?? e.tgt,

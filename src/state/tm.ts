@@ -242,7 +242,8 @@ function termFinder(): ((text: string) => TermSpan[]) | undefined {
   const current = currentProjectOf(s);
   const terms = activeTermsOf(s.project.glossary, s.project.dicts, s.dictOverrides, current);
   if (!terms.length) return undefined;
-  return (text) => findHits(text, terms, current).flatMap((h) => h.spans.map((sp) => ({ start: sp.start, end: sp.end, ens: h.terms.map((t) => t.en) })));
+  // 高級詞條（有略過文字）不算：句式比對只用整段固定的詞
+  return (text) => findHits(text, terms, current).filter((h) => !h.skip).flatMap((h) => h.spans.map((sp) => ({ start: sp.start, end: sp.end, ens: h.terms.map((t) => t.en) })));
 }
 
 let matchCache: { key: string; out: TmMatch[] } | null = null;

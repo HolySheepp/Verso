@@ -5,14 +5,17 @@ import { useShallow } from 'zustand/react/shallow';
 import { SHARED, dictKey, type DictInfo, type GlossaryTerm } from '../model/types';
 import { hitSrc, currentProjectOf, dictEnabledIn, skillHits, useStore } from './store';
 import { stripTagDigits, tagSpans } from '../model/entrySets';
+import { compileSkip, findSkip, hasBox, type SkipMatch } from '../model/skipTerm';
 
 export interface DictHit {
   /** 第一個譯名（Alt+數字插入這個）：目前專案的字典優先 */
   term: GlossaryTerm;
   /** 同一個原文在各本字典裡的所有譯名，順序同上 */
   terms: GlossaryTerm[];
-  /** 在原文裡出現的所有位置 */
+  /** 在原文裡出現的所有位置（高級詞條是固定文字的位置，畫底線用） */
   spans: { start: number; end: number }[];
+  /** 高級詞條（有略過文字的方框）：每一處命中的整段和各方框略過的文字 */
+  skip?: SkipMatch[];
 }
 
 let lastActive: { glossary: GlossaryTerm[]; dicts: DictInfo[]; overrides: Record<string, boolean>; current: string; out: GlossaryTerm[] } | null = null;
@@ -55,7 +58,15 @@ export function findHits(src: string, terms: GlossaryTerm[], current?: string): 
   const taken: boolean[] = new Array(src.length).fill(false);
   const hits: DictHit[] = [];
   // 長的詞優先：只用來排除被長詞蓋住的位置
-  for (const { word, variants } of words) {
+  for (const { word, variants, skip } of words) {
+    if (skip) {
+      // 高級詞條：固定文字照順序出現；固定文字的位置被長詞擋住就不算，中間略過的文字不擋別的詞
+      const ms = findSkip(text, skip, src).filter((m) => !m.fixed.some((f) => taken.slice(f.start, f.end).some(Boolean)));
+      if (!ms.length) continue;
+      ms.forEach((m) => m.fixed.forEach((f) => { for (let k = f.start; k < f.end; k++) taken[k] = true; }));
+      hits.push({ term: variants[0], terms: variants, spans: ms.flatMap((m) => m.fixed), skip: ms });
+      continue;
+    }
     if (!text.includes(word)) continue;
     const spans: { start: number; end: number }[] = [];
     for (let at = text.indexOf(word); at >= 0;) {
@@ -91,7 +102,7 @@ export function foldText(s: string): string {
   return out;
 }
 
-interface Prepared { word: string; variants: GlossaryTerm[] }
+interface Prepared { word: string; variants: GlossaryTerm[]; skip?: ReturnType<typeof compileSkip>; len: number }
 /** 字典整理好的樣子：同一個原文的詞條放一起，長的詞排前面；字典內容或目前專案變了才重做 */
 const preparedCache = new WeakMap<GlossaryTerm[], { current?: string; words: Prepared[] }>();
 const lastHits = new WeakMap<Prepared[], { src: string; hits: DictHit[] }>();
@@ -108,8 +119,13 @@ function prepared(terms: GlossaryTerm[], current?: string): Prepared[] {
   }
   // 目前專案的字典排前面，再來是共用
   const rank = (g: GlossaryTerm) => (g.proj === current ? 0 : g.proj === SHARED ? 1 : 2);
-  const words = [...groups].map(([word, list]) => ({ word, variants: list.sort((a, b) => rank(a) - rank(b)) }))
-    .sort((a, b) => b.word.length - a.word.length);
+  const words: Prepared[] = [...groups].flatMap(([word, list]) => {
+    const variants = list.sort((a, b) => rank(a) - rank(b));
+    if (!hasBox(variants[0].term)) return [{ word, variants, len: word.length }];
+    // 高級詞條：比的是固定文字（長度照固定文字加起來算）；方框不完整的不比
+    const skip = compileSkip(variants[0].term, foldText);
+    return skip ? [{ word, variants, skip, len: skip.segs.join('').length }] : [];
+  }).sort((a, b) => b.len - a.len);
   preparedCache.set(terms, { current, words });
   return words;
 }
@@ -145,7 +161,9 @@ export function findSkillHits(src: string, terms: GlossaryTerm[], current?: stri
   const key = src + '\u0000' + current;
   const hit = skillCache.get(terms);
   if (hit?.key === key) return hit.out;
-  const out = findHits(stripped, terms, current).map((h) => ({ ...h, spans: h.spans.map((sp) => ({ start: back(sp.start), end: back(sp.end - 1) + 1 })) }));
+  const map = (sp: { start: number; end: number }) => (sp.end > sp.start ? { start: back(sp.start), end: back(sp.end - 1) + 1 } : { start: back(sp.start), end: back(sp.start) });
+  const out = findHits(stripped, terms, current).map((h) => ({ ...h, spans: h.spans.map(map),
+    ...(h.skip ? { skip: h.skip.map((m) => ({ ...map(m), fixed: m.fixed.map(map), gaps: new Map([...m.gaps].map(([n, g]) => [n, map(g)])) })) } : {}) }));
   skillCache.set(terms, { key, out });
   return out;
 }
