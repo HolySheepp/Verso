@@ -88,15 +88,74 @@ export const SkipField = forwardRef<SkipFieldHandle, Props>(function SkipField({
   const [menu, setMenu] = useState<{ x: number; y: number; node: HTMLElement } | null>(null);
   const menuOpen = useRef(false);
   menuOpen.current = !!menu;
+  /** 復原紀錄：每一步的內容和游標位置（字數，方框算一個）；連續打字併成一步 */
+  const hist = useRef<{ steps: { v: string; caret: number; caret0?: number }[]; at: number; typedAt: number }>({ steps: [{ v: value, caret: -1 }], at: 0, typedAt: 0 });
+  const paint = (v: string) => {
+    const d = el.current!;
+    d.innerHTML = '';
+    for (const p of parseSkip(v)) d.appendChild(p.t === 'text' ? document.createTextNode(p.v) : boxNode(p.n, p.rules, same(p.rules, defs)));
+    markNewlines(d);
+  };
   // 內容由外面換掉時才重畫；打字時不重畫，游標才不會跳
   useLayoutEffect(() => {
     const d = el.current;
     if (!d || value === last.current) return;
     last.current = value;
-    d.innerHTML = '';
-    for (const p of parseSkip(value)) d.appendChild(p.t === 'text' ? document.createTextNode(p.v) : boxNode(p.n, p.rules, same(p.rules, defs)));
-    markNewlines(d);
+    paint(value);
+    const h = hist.current;
+    if (h.steps[h.at].v !== value) hist.current = { steps: [{ v: value, caret: -1 }], at: 0, typedAt: 0 };
   });
+  /** 游標前面有幾個字（方框算一個） */
+  const caretAt = (): number => {
+    const d = el.current, sel = window.getSelection();
+    if (!d || !sel?.rangeCount || !d.contains(sel.getRangeAt(0).endContainer)) return -1;
+    const r = sel.getRangeAt(0);
+    let n = 0, done = false;
+    const walk = (x: Node) => {
+      if (done) return;
+      if (x === r.endContainer && x.nodeType === Node.TEXT_NODE) { n += r.endOffset; done = true; return; }
+      if (x === r.endContainer) { for (let k = 0; k < r.endOffset; k++) walk(x.childNodes[k]); done = true; return; }
+      if (isNl(x) || x instanceof HTMLBRElement) return;
+      if (x instanceof HTMLElement && x.dataset.box) { n++; return; }
+      if (x.nodeType === Node.TEXT_NODE) { n += (x as Text).length; return; }
+      x.childNodes.forEach(walk);
+    };
+    walk(d);
+    return n;
+  };
+  const setCaret = (n: number) => {
+    const d = el.current!;
+    const r = document.createRange();
+    r.selectNodeContents(d);
+    r.collapse(false);
+    if (n >= 0) {
+      let left = n;
+      for (const x of Array.from(d.childNodes)) {
+        if (isNl(x) || x instanceof HTMLBRElement) continue;
+        const len = x.nodeType === Node.TEXT_NODE ? (x as Text).length : 1;
+        if (left <= len) { if (x.nodeType === Node.TEXT_NODE) r.setStart(x, left); else r.setStartAfter(x); r.collapse(true); break; }
+        left -= len;
+      }
+    }
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(r);
+  };
+  /** Ctrl+Z／Ctrl+Y：用自己的紀錄（方框是程式放進去的，瀏覽器的復原不認得） */
+  const undoRedo = (dir: -1 | 1) => {
+    const h = hist.current;
+    const at = h.at + dir;
+    if (at < 0 || at >= h.steps.length) return;
+    // 復原時游標回到改之前的位置；重做時到改完的位置
+    const caret = dir < 0 ? h.steps[h.at].caret0 : h.steps[at].caret;
+    h.at = at;
+    h.typedAt = 0;
+    const v = h.steps[at].v;
+    paint(v);
+    last.current = v;
+    onChange(v);
+    setCaret(caret ?? -1);
+  };
   /** 離開輸入框時的游標位置（另一個框點方框插進來時用） */
   const saved = useRef<Range | null>(null);
   const save = () => {
@@ -115,7 +174,7 @@ export const SkipField = forwardRef<SkipFieldHandle, Props>(function SkipField({
     window.getSelection()?.addRange(r);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const read = () => {
+  const read = (typing = false) => {
     const d = el.current!;
     const out: SkipPart[] = [];
     const text = (v: string) => { if (!v) return; const p = out[out.length - 1]; if (p?.t === 'text') p.v += v; else out.push({ t: 'text', v }); };
@@ -129,6 +188,15 @@ export const SkipField = forwardRef<SkipFieldHandle, Props>(function SkipField({
     d.childNodes.forEach(walk);
     markNewlines(d);
     const v = formatSkip(out);
+    const h = hist.current;
+    if (v !== h.steps[h.at].v) {
+      const now = Date.now();
+      const caret = caretAt();
+      // 連續打字（間隔不到一秒）併成一步
+      if (typing && h.at > 0 && now - h.typedAt < 1000) h.steps[h.at] = { ...h.steps[h.at], v, caret };
+      else { h.steps = [...h.steps.slice(0, h.at + 1), { v, caret, caret0: h.steps[h.at].caret }]; h.at++; }
+      h.typedAt = typing ? now : 0;
+    }
     last.current = v;
     onChange(v);
   };
@@ -270,13 +338,18 @@ export const SkipField = forwardRef<SkipFieldHandle, Props>(function SkipField({
     <>
       <div ref={el} id={id} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={ariaLabel} data-placeholder={placeholder}
         className={'sk-field ' + (className ?? 'field')}
-        onInput={read} onMouseDown={onMouseDown} onContextMenu={onContextMenu} onKeyUp={save} onMouseUp={save}
+        onInput={() => read(true)} onMouseDown={onMouseDown} onContextMenu={onContextMenu} onKeyUp={save} onMouseUp={save}
         onFocus={() => { lastField = { h: handle, el: el.current! }; onFocus?.(); }}
         // 點方框開選單時焦點移到選單：不算離開輸入框
         onBlur={() => { save(); if (!menuOpen.current) onBlur?.(); }}
         onKeyDown={(ev) => {
           onKeyDown?.(ev);
           if (ev.defaultPrevented) return;
+          if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.code === 'KeyZ' || ev.code === 'KeyY')) {
+            ev.preventDefault();
+            undoRedo(ev.code === 'KeyY' || ev.shiftKey ? 1 : -1);
+            return;
+          }
           // 換行符號旁邊按刪除：連換行一起刪
           if ((ev.key === 'Delete' || ev.key === 'Backspace') && !ev.ctrlKey) {
             const sel = window.getSelection();
