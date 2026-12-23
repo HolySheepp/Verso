@@ -121,13 +121,14 @@ function prepared(terms: GlossaryTerm[], current?: string): Prepared[] {
   }
   // 目前專案的字典排前面，再來是共用
   const rank = (g: GlossaryTerm) => (g.proj === current ? 0 : g.proj === SHARED ? 1 : 2);
-  const words: Prepared[] = [...groups].flatMap(([word, list]) => {
+  const words: Prepared[] = [...groups].flatMap(([word, list]): Prepared[] => {
     const variants = list.sort((a, b) => rank(a) - rank(b));
     if (!hasBox(variants[0].term)) return [{ word, variants, len: word.length }];
     // 高級詞條：比的是固定文字（長度照固定文字加起來算）；方框不完整的不比
     const skip = compileSkip(variants[0].term, foldText);
     return skip ? [{ word, variants, skip, len: skip.segs.join('').length }] : [];
-  }).sort((a, b) => b.len - a.len);
+    // 一樣長時高級詞條優先（「攻擊[...]1」比「攻擊」具體）
+  }).sort((a, b) => b.len - a.len || Number(!!b.skip) - Number(!!a.skip));
   preparedCache.set(terms, { current, words });
   return words;
 }

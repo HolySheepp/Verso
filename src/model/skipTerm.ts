@@ -56,21 +56,21 @@ export interface SkipMatch {
   end: number;
   /** 固定文字的位置（畫底線） */
   fixed: { start: number; end: number }[];
-  /** 每個方框略過的那段（原文方框的編號 → 位置）；在開頭、結尾的方框沒有 */
+  /** 每個方框略過的那段（原文方框的編號 → 位置） */
   gaps: Map<number, { start: number; end: number }>;
 }
 
-interface Compiled { segs: string[]; gaps: { boxes: number[]; line: boolean; sent: boolean }[] }
+interface Gap { boxes: number[]; line: boolean; sent: boolean }
+/** head、tail：放在最前面、最後面的方框（只有一邊有固定文字） */
+interface Compiled { segs: string[]; gaps: Gap[]; head?: Gap; tail?: Gap }
 
 /** 整理詞條原文：固定文字（已經 fold 過）和中間的方框；fold 是比對用的文字轉換（不分大小寫、全半形） */
 export function compileSkip(term: string, fold: (s: string) => string): Compiled | null {
   const parts = parseSkip(term);
-  // 開頭、結尾的方框沒有固定文字夾著：不算
-  while (parts.length && parts[0].t === 'box') parts.shift();
-  while (parts.length && parts[parts.length - 1].t === 'box') parts.pop();
   const segs: string[] = [];
-  const gaps: Compiled['gaps'] = [];
-  let pend: { boxes: number[]; line: boolean; sent: boolean } | null = null;
+  const gaps: Gap[] = [];
+  let head: Gap | undefined;
+  let pend: Gap | null = null;
   for (const p of parts) {
     if (p.t === 'box') {
       // 連在一起的方框算同一段；有一個不准跨就不准
@@ -79,16 +79,35 @@ export function compileSkip(term: string, fold: (s: string) => string): Compiled
       pend.line &&= p.rules.includes('L');
       pend.sent &&= p.rules.includes('S');
     } else {
-      if (pend) { gaps.push(pend); pend = null; }
+      if (pend) { if (segs.length) gaps.push(pend); else head = pend; pend = null; }
       else if (segs.length) { segs[segs.length - 1] += fold(p.v); continue; }
       segs.push(fold(p.v));
     }
   }
-  if (segs.length < 2 || segs.some((x) => !x)) return null;
-  return { segs, gaps };
+  // 要有固定文字，也要有方框
+  if (!segs.length || segs.some((x) => !x) || (!gaps.length && !head && !pend)) return null;
+  return { segs, gaps, ...(head ? { head } : {}), ...(pend ? { tail: pend } : {}) };
 }
 
-/** 在（fold 過的）原文裡找高級詞條：固定文字照順序出現，中間要有字，取最近的一段；重疊時短的優先 */
+/** 最後面的方框略過到哪裡：到 limit 為止；不跨換行就到行尾，不跨句子就到句尾標點前（頭尾的空白不算） */
+function tailGap(raw: string, from: number, limit: number, g: Gap) {
+  let s = raw.slice(from, limit);
+  if (!g.line) s = s.split(/[\r\n]/, 1)[0];
+  if (!g.sent) { const k = s.search(SENT_END); if (k >= 0) s = s.slice(0, k); }
+  return { start: from, end: from + s.trimEnd().length };
+}
+/** 最前面的方框從哪裡開始略過：從 limit 起；不跨換行就從行首，不跨句子就從上一句的標點後 */
+function headGap(raw: string, limit: number, to: number, g: Gap) {
+  let s = raw.slice(limit, to);
+  if (!g.line) s = s.slice(Math.max(s.lastIndexOf('\n'), s.lastIndexOf('\r')) + 1);
+  if (!g.sent) for (let k = s.search(SENT_END); k >= 0; k = s.search(SENT_END)) s = s.slice(k + 1);
+  return { start: to - s.trimStart().length, end: to };
+}
+
+/**
+ * 在（fold 過的）原文裡找高級詞條：固定文字照順序出現，中間要有字，取最近的一段；重疊時短的優先。
+ * 最前面、最後面的方框也要有字，最多略過到上一處、下一處命中為止
+ */
 export function findSkip(text: string, c: Compiled, raw: string): SkipMatch[] {
   const cands: SkipMatch[] = [];
   const first = c.segs[0];
@@ -115,5 +134,17 @@ export function findSkip(text: string, c: Compiled, raw: string): SkipMatch[] {
     if (out.some((o) => m.start < o.end && o.start < m.end)) continue;
     out.push(m);
   }
-  return out.sort((a, b) => a.start - b.start);
+  out.sort((a, b) => a.start - b.start);
+  if (!c.head && !c.tail) return out;
+  const put = (m: SkipMatch, g: Gap, at: { start: number; end: number }) => g.boxes.forEach((n, j) => m.gaps.set(n, j === 0 ? at : { start: at.end, end: at.end }));
+  // 先用固定文字的範圍算（後面會把前後略過的也算進 start、end）
+  const core = out.map((m) => ({ start: m.start, end: m.end }));
+  return out.filter((m, i) => {
+    const h = c.head && headGap(raw, core[i - 1]?.end ?? 0, core[i].start, c.head);
+    const t = c.tail && tailGap(raw, core[i].end, core[i + 1]?.start ?? raw.length, c.tail);
+    if ((h && h.start >= h.end) || (t && !raw.slice(t.start, t.end).trim())) return false;
+    if (h) { put(m, c.head!, h); m.start = h.start; }
+    if (t) { put(m, c.tail!, t); m.end = t.end; }
+    return true;
+  });
 }
