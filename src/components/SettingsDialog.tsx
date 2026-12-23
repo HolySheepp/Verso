@@ -599,7 +599,7 @@ function AccentPicker({ onDone }: { onDone(): void }) {
   const set = useStore((s) => s.set);
   const theme = useEffectiveTheme();
   return (
-    <ColorPicker initial={currentAccentHex(accent, theme)}
+    <ColorPicker initial={currentAccentHex(accent, theme)} unsaved={!accent.startsWith('#') && !ACCENTS.some((x) => x.id === accent)}
       onPreview={(hex) => set({ accentPreview: hex })}
       onCancel={() => { set({ accentPreview: null }); onDone(); }}
       onSave={(hex) => {

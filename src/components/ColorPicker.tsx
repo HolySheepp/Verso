@@ -5,6 +5,8 @@ import { fz } from '../model/fonts';
 
 interface Props {
   initial: string;
+  /** 目前的主題色不是單一顏色（迷幻）：不算已經存起來 */
+  unsaved?: boolean;
   /** 拖動時即時預覽 */
   onPreview(hex: string): void;
   onSave(hex: string): void;
@@ -17,10 +19,13 @@ const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
  * 自訂主題色的色盤：飽和度／明度色板、色相條、hex 輸入。
  * 打開時設定視窗會先收起來，讓使用者直接在主畫面上看顏色效果。
  */
-export function ColorPicker({ initial, onPreview, onSave, onCancel }: Props) {
+export function ColorPicker({ initial, unsaved, onPreview, onSave, onCancel }: Props) {
   const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(initial) ?? { h: 217, s: 0.7, v: 1 });
   const [hexText, setHexText] = useState(hsvToHex(hsv));
   const hex = hsvToHex(hsv);
+  // 跟目前使用的顏色一樣（打到一半的色碼也算）就顯示「已儲存」
+  const [hex0] = useState(hex);
+  const clean = !unsaved && hex === hex0 && (normalizeHex(hexText) ?? hex) === hex0;
   const svRef = useRef<HTMLDivElement>(null);
   const hueRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
@@ -103,8 +108,8 @@ export function ColorPicker({ initial, onPreview, onSave, onCancel }: Props) {
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn btn-ghost" onClick={onCancel}
             style={{ height: 32, padding: '0 14px', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 8, fontSize: fz(13) }}>{tx('color.003')}</button>
-          <button type="button" className="btn btn-primary" onClick={() => onSave(hex)}
-            style={{ height: 32, padding: '0 16px', background: 'var(--primary)', border: 0, borderRadius: 8, color: '#ffffff', fontSize: fz(13), fontWeight: 600 }}>{tx('color.004')}</button>
+          <button type="button" className="btn btn-primary" disabled={clean} onClick={() => onSave(hex)}
+            style={{ height: 32, padding: '0 16px', background: 'var(--primary)', border: 0, borderRadius: 8, color: '#ffffff', fontSize: fz(13), fontWeight: 600 }}>{clean ? tx('save.010') : tx('color.004')}</button>
         </div>
       </div>
     </div>

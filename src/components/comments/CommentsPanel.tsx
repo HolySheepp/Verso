@@ -368,6 +368,8 @@ export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, en
     };
     const placeholder = ed ? tx('cm.phEdit') : layer === 'thread' ? tx('cm.phReply') : tx('cm.phNew');
     const id = 'vc-input-' + layer;
+    // 編輯留言：內容還沒改
+    const same = !!ed && value.trim() === ed.msg.text.trim();
     return (
       <div ref={layer === 'thread' ? tArea : mArea} className="vc-input">
         {(ed || qm) && (
@@ -383,7 +385,7 @@ export function CommentsPanel({ entryKey, srcNotes = [], notes, me, onChange, en
           <label htmlFor={id} className="vc-sr">{placeholder}</label>
           <textarea id={id} ref={layer === 'thread' ? tInput : mInput} rows={1} value={value} placeholder={placeholder} readOnly={readOnly}
             onChange={(e) => setDraft((d) => ({ ...d, [layer]: e.target.value }))} onKeyDown={onKey} />
-          <button type="button" className="vc-send" onClick={() => void send()} disabled={!value.trim() || readOnly} aria-label={ed ? tx('cm.saveEdit') : tx('cm.send')} title={(ed ? tx('cm.saveEdit') : tx('cm.send')) + ' (Enter)'}>
+          <button type="button" className="vc-send" onClick={() => void send()} disabled={!value.trim() || readOnly || same} aria-label={same ? tx('save.010') : ed ? tx('cm.saveEdit') : tx('cm.send')} title={same ? tx('save.010') : (ed ? tx('cm.saveEdit') : tx('cm.send')) + ' (Enter)'}>
             {ed ? <ICheck /> : <IArrowR />}
           </button>
         </div>

@@ -38,7 +38,9 @@ function TermForm({ init }: { init: TermDraft }) {
   const error = nameError('project', projSel, newProj, project.projects)
     || nameError('dict', dictSel, newDict, project.dicts.filter((x) => x.project === projName).map((x) => x.name))
     || ([d.term, d.en, d.note].every(fitsCell) ? '' : tx('term.tooLong'));
-  const saveOff = !d.term.trim() || !d.en.trim() || !projName || !dictName || !!error;
+  // 編輯詞條：跟存起來的一樣就顯示「已儲存」
+  const clean = !!d.id && d.term.trim() === init.term.trim() && d.en.trim() === init.en.trim() && d.note.trim() === init.note.trim() && projName === init.proj && dictName === init.dict;
+  const saveOff = clean || !d.term.trim() || !d.en.trim() || !projName || !dictName || !!error;
 
   return (
     <div className="scrim" style={{ zIndex: 45 }}>
@@ -98,7 +100,7 @@ function TermForm({ init }: { init: TermDraft }) {
             <button type="button" className="btn btn-ghost" onClick={close}
               style={{ height: 36, padding: '0 16px', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 8, fontSize: fz(13) }}>{tx('term.013')}</button>
             <button type="button" className="btn btn-primary" disabled={saveOff} onClick={() => saveTerm({ ...d, proj: projName, dict: dictName })}
-              style={{ height: 36, padding: '0 18px', background: 'var(--primary)', border: 0, borderRadius: 8, color: '#ffffff', fontSize: fz(13), fontWeight: 600 }}>{tx('term.014')}</button>
+              style={{ height: 36, padding: '0 18px', background: 'var(--primary)', border: 0, borderRadius: 8, color: '#ffffff', fontSize: fz(13), fontWeight: 600 }}>{clean ? tx('save.010') : tx('term.014')}</button>
           </div>
         </div>
       </div>

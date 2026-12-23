@@ -62,8 +62,8 @@ export function TitleBar() {
               : status === 'error' ? (errors[0] ? (errors.length > 1 ? tx('title.009', { target: errors[0].target, reason: errors[0].reason, v1: errors.length - 1 }) : tx('title.010', { target: errors[0].target, reason: errors[0].reason })) : tx('title.011'))
               : tx('title.012')}
           </span>
-          <button type="button" className="ib" aria-label={tx('title.013')} title={saveKey ? tx('title.014', { key: saveKey }) : tx('title.013')} onClick={() => void manualSave()}
-            style={{ width: 26, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'transparent', border: 0, borderRadius: 6, color: 'var(--text2)' }}>
+          <button type="button" className="ib" disabled={status === 'saved' || status === 'saving'} aria-label={status === 'saved' ? tx('title.007') : tx('title.013')} title={status === 'saved' ? tx('title.007') : saveKey ? tx('title.014', { key: saveKey }) : tx('title.013')} onClick={() => void manualSave()}
+            style={{ width: 26, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'transparent', border: 0, borderRadius: 6, color: 'var(--text2)', ...(status === 'saved' || status === 'saving' ? { opacity: 0.4, pointerEvents: 'none' as const } : {}) }}>
             <IconSave size={14} />
           </button>
         </>}

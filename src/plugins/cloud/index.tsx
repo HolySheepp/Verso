@@ -202,6 +202,9 @@ const REQUIRED: ColKey[] = ['id', 'speaker', 'src'];
 /** removedTab：這個頁簽之前被移除了（true 維持移除，false 這次恢復）；restore：這次要恢復的條目（ID 第幾個） */
 interface Draft extends DraftSheet { gid: number; extras: { name: string; col: number }[]; removedTab?: boolean; restore: string[] }
 
+/** 頁簽設定的內容（比對有沒有改過） */
+const draftSig = (all: Draft[]) => JSON.stringify(all.map((d) => [d.gid, COLS.map((c) => { const f = d.fields[c.key as ColKey]; return f ? [f.col, f.rows] : null; }), d.extras.map((x) => [x.name, x.col]), !!d.removedTab, [...d.restore].sort()]));
+
 /** 同步按鈕的圖示：雲朵，上面是循環箭頭（spin：轉圈）或勾勾（done） */
 function IconCloudSync({ done, spin, alert }: { done: boolean; spin: boolean; alert?: boolean }) {
   return (
@@ -240,6 +243,9 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
   // 技能檔案（開發者選項打開收起組與條目串時才出現）
   const setsFeature = true; // 群組與技能串是正式功能：技能檔案開關一直顯示
   const [skill, setSkillOn] = useState(!!old?.skill);
+  // 打開時跟存起來的設定一樣的樣子（還沒設定過的表是 null）：沒有改就顯示「已儲存」
+  const [base, setBase] = useState<string | null>(null);
+  const now = useMemo(() => (drafts ? draftSig(drafts) : ''), [drafts]);
   // 欄位按鈕的順序：這次設定的每個頁簽共用，下次打開回到預設
   const [order, setOrder] = useState<string[]>(() => COLS.map((c) => c.key as string));
   // 頁簽列：滾輪左右捲動，放不下時兩邊淡出
@@ -258,13 +264,17 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
       const known = oldOf(sid0 ?? sid);
       const gone = removedNow(sid0 ?? sid);
       setTitle(m.title);
-      setDrafts(m.tabs.map((t, i) => {
+      const list = m.tabs.map((t, i): Draft => {
         const rows = values[i];
         const prev = known?.tabs.find((x) => x.gid === t.gid);
         // 右邊多一欄空白欄（例如可以設成備註欄）
         return { id: 'g' + t.gid, gid: t.gid, name: t.title, rows, width: Math.max(1, ...rows.map((r) => r.length)) + 1, ...(looks[i] ? { looks: looks[i] } : {}), fields: prev ? toFieldMap(prev.fields, rows.length - 1) : versoFields(rows) ?? emptyFields(), extras: prev?.extras ?? [],
           restore: [], ...(gone?.tabs?.includes(t.gid) ? { removedTab: true } : {}) };
-      }));
+      });
+      setDrafts(list);
+      // 自動選好範圍但還沒存過的頁簽、Google 上已經刪掉的頁簽，都算還沒儲存
+      setBase(known && known.tabs.every((x) => m.tabs.some((t) => t.gid === x.gid))
+        ? draftSig(list.map((d) => (known.tabs.some((x) => x.gid === d.gid) ? d : { ...d, fields: emptyFields() }))) : null);
       // 從還沒設定的分頁點進來：直接停在那個分頁
       setCur(Math.max(0, m.tabs.findIndex((t) => t.gid === gid0)));
     } catch (e) { setErr(errText(e)); }
@@ -346,6 +356,8 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
     return r.ok ? '' : tx('common.sheetError', { name: d.name, msg: r.msg });
   };
   const error = used.map(problem).find(Boolean) ?? (used.length ? '' : tx('cloud.noTabs'));
+  const stored = oldOf(sid0 ?? sidOf(url));
+  const clean = !!stored && base === now && (stored.project || SHARED) === (project || SHARED) && !!stored.skill === skill;
   // 改了專案：先問這個檔案的翻譯記憶要怎麼處理（取消就不存）
   const save = () => { if (old && old.project !== project) askFileMove(fidOf(sid0 ?? sidOf(url) ?? ''), old.project || SHARED, project, () => void saveNow()); else void saveNow(); };
   const saveNow = async () => {
@@ -403,7 +415,7 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
           <span role="alert" style={{ fontSize: fz(12.5), color: 'var(--errtx)', minWidth: 0 }}>{err || error}</span>
           <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
             <button type="button" className="btn btn-ghost" style={{ ...btn, height: 36 }} onClick={close}>{tx('cloud.cancel')}</button>
-            <button type="button" className="btn btn-primary" style={primary} disabled={!!error || busy} onClick={() => void save()}>{busy ? tx('cloud.saving') : tx('cloud.save')}</button>
+            <button type="button" className="btn btn-primary" style={primary} disabled={clean || !!error || busy} onClick={() => void save()}>{busy ? tx('cloud.saving') : clean ? tx('save.010') : tx('cloud.save')}</button>
           </div>
         </div>
       )}>

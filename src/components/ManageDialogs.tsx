@@ -437,7 +437,7 @@ function FileEditor({ file, index, onDirty, onSaved }: { file: FileDoc; index: n
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" className="btn btn-ghost" disabled={!dirty} onClick={() => { draft.reset(base); setSelRow(null); }}
             style={{ ...ghostBtn, height: 36, padding: '0 16px', fontSize: fz(13), opacity: dirty ? 1 : 0.5 }}>{tx('manage.040')}</button>
-          <button type="button" className="btn btn-primary" disabled={!dirty || !!error} onClick={save} style={primaryBtn}>{tx('manage.041')}</button>
+          <button type="button" className="btn btn-primary" disabled={!dirty || !!error} onClick={save} style={primaryBtn}>{dirty ? tx('manage.041') : tx('save.010')}</button>
         </div>
       </div>
       {tabMenu && (
@@ -482,7 +482,9 @@ function ManageDicts() {
     return { term: col((t) => t.term), en: col((t) => t.en), note: col((t) => t.note) };
   };
   const [base, setBase] = useState<EditCols>(() => load(null));
-  const same = (a: Col | null, b: Col | null) => JSON.stringify(a?.rows ?? []) === JSON.stringify(b?.rows ?? []);
+  // 結尾的空白行不算修改
+  const filled = (c: Col | null) => { const r = c?.rows ?? []; let n = r.length; while (n && !r[n - 1].trim()) n--; return r.slice(0, n); };
+  const same = (a: Col | null, b: Col | null) => JSON.stringify(filled(a)) === JSON.stringify(filled(b));
   const dirty = !!cur && EDIT_KEYS.some((k) => !same(cols.value[k], base[k]));
   // 字典被刪掉或搬走時取消選取
   const exists = !!cur && project.dicts.some((d) => d.project === cur.project && d.name === cur.name);
@@ -614,7 +616,7 @@ function ManageDicts() {
                   <div style={{ display: 'flex', gap: 8 }}>
                     <button type="button" className="btn btn-ghost" disabled={!dirty} onClick={() => { cols.reset(base); setSelRow(null); }}
                       style={{ ...ghostBtn, height: 36, padding: '0 16px', fontSize: fz(13), opacity: dirty ? 1 : 0.5 }}>{tx('manage.040')}</button>
-                    <button type="button" className="btn btn-primary" disabled={!!error} onClick={save} style={primaryBtn}>{tx('manage.041')}</button>
+                    <button type="button" className="btn btn-primary" disabled={!dirty || !!error} onClick={save} style={primaryBtn}>{dirty ? tx('manage.041') : tx('save.010')}</button>
                   </div>
                 </div>
               </>}

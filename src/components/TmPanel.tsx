@@ -112,8 +112,8 @@ function TmInfo({ row }: { row: TmRow }) {
           <textarea className="field" aria-label={tx('tm.tgt')} value={tgt} onChange={(e) => setTgt(e.target.value)} rows={2} style={{ resize: 'vertical', padding: 8, height: 'auto' }} />
           <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-ghost" style={{ ...ghostBtn, height: 28 }} onClick={() => { setEditing(false); setSrc(row.src); setTgt(row.tgt); }}>{tx('manage.007')}</button>
-            <button type="button" className="btn btn-primary" style={{ ...primaryBtn, height: 28, padding: '0 12px' }} disabled={!src.trim() || !tgt.trim()}
-              onClick={() => { editRow(row.id, { src, tgt }); setEditing(false); }}>{tx('tm.save')}</button>
+            <button type="button" className="btn btn-primary" style={{ ...primaryBtn, height: 28, padding: '0 12px' }} disabled={(src === row.src && tgt === row.tgt) || !src.trim() || !tgt.trim()}
+              onClick={() => { editRow(row.id, { src, tgt }); setEditing(false); }}>{src === row.src && tgt === row.tgt ? tx('save.010') : tx('tm.save')}</button>
           </div>
         </div>
       ) : (
