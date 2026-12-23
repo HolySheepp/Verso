@@ -27,7 +27,7 @@ export function activeTermsOf(glossary: GlossaryTerm[], dicts: DictInfo[], overr
   const l = lastActive;
   if (l && l.glossary === glossary && l.dicts === dicts && l.overrides === overrides && l.current === current) return l.out;
   const on = new Set(dicts.filter((d) => dictEnabledIn(current, overrides, d)).map((d) => dictKey(d.project, d.name)));
-  const out = glossary.filter((g) => g.term && on.has(dictKey(g.proj, g.dict)));
+  const out = glossary.filter((g) => g.term.trim() && on.has(dictKey(g.proj, g.dict)));
   lastActive = { glossary, dicts, overrides, current, out };
   return out;
 }
@@ -113,7 +113,7 @@ function prepared(terms: GlossaryTerm[], current?: string): Prepared[] {
   if (hit && hit.current === current) return hit.words;
   const groups = new Map<string, GlossaryTerm[]>();
   for (const g of terms) {
-    if (!g.term) continue;
+    if (!g.term.trim()) continue;
     // 只差大小寫、全形半形的詞條算同一個詞
     const w = foldText(g.term);
     const list = groups.get(w);

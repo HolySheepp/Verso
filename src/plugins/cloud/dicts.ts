@@ -93,7 +93,7 @@ function applyDict(d: DictInfo, rows: string[][]) {
   const c = d.cloud!;
   const k = kOf(c.sid, c.gid);
   {
-    const list: Content[] = rows.slice(1).map((r) => ({ term: (r[0] ?? '').trim(), en: (r[1] ?? '').trim(), note: (r[2] ?? '').trim() })).filter((x) => x.term || x.en);
+    const list: Content[] = rows.slice(1).map((r) => ({ term: r[0] ?? '', en: r[1] ?? '', note: r[2] ?? '' })).filter((x) => x.term.trim() || x.en.trim());
     const p = useStore.getState().project!;
     const now = p.dicts.find((x) => x.cloud?.sid === c.sid && x.cloud.gid === c.gid);
     if (!now) return;
@@ -179,7 +179,7 @@ export function flushDicts(): Promise<void> {
           for (let r = 1; r < rows.length; r++) {
             if (used.has(r)) continue;
             const v = rows[r];
-            if ((v[0] ?? '').trim() === c.term && (v[1] ?? '').trim() === c.en && (v[2] ?? '').trim() === c.note) { used.add(r); return r; }
+            if ((v[0] ?? '') === c.term && (v[1] ?? '') === c.en && (v[2] ?? '') === c.note) { used.add(r); return r; }
           }
           return -1;
         };

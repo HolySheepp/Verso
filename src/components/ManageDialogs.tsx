@@ -505,8 +505,8 @@ function ManageDicts() {
   else if (note && note.rows.length > n) error = tx('manage.047', { v1: note.rows.length - n });
   const save = () => {
     if (!cur || error) return;
-    const rows = (term?.rows ?? []).map((t, i) => ({ term: t.trim(), en: (en?.rows[i] ?? '').trim(), note: (note?.rows[i] ?? '').trim() }))
-      .filter((r) => r.term && r.en);
+    const rows = (term?.rows ?? []).map((t, i) => ({ term: t, en: en?.rows[i] ?? '', note: note?.rows[i] ?? '' }))
+      .filter((r) => r.term.trim() && r.en.trim());
     // 超過 Excel 一格的上限（32767 字）存不進去：不存
     if (rows.some((r) => ![r.term, r.en, r.note].every(fitsCell))) { showToast(tooLongMsg()); return; }
     setDictTerms(cur.project, cur.name, rows);
@@ -523,7 +523,7 @@ function ManageDicts() {
     const seen = new Set<string>();
     const keep: number[] = [];
     rows.forEach((t, i) => {
-      const k = JSON.stringify([t.trim(), (c.en?.rows[i] ?? '').trim(), (c.note?.rows[i] ?? '').trim()]);
+      const k = JSON.stringify([t, c.en?.rows[i] ?? '', c.note?.rows[i] ?? '']);
       if (!seen.has(k)) { seen.add(k); keep.push(i); }
     });
     const n = rows.length - keep.length;

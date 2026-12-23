@@ -38,8 +38,8 @@ function TermForm({ init }: { init: TermDraft }) {
   const error = nameError('project', projSel, newProj, project.projects)
     || nameError('dict', dictSel, newDict, project.dicts.filter((x) => x.project === projName).map((x) => x.name))
     || ([d.term, d.en, d.note].every(fitsCell) ? '' : tx('term.tooLong'));
-  // 編輯詞條：跟存起來的一樣就顯示「已儲存」
-  const clean = !!d.id && d.term.trim() === init.term.trim() && d.en.trim() === init.en.trim() && d.note.trim() === init.note.trim() && projName === init.proj && dictName === init.dict;
+  // 編輯詞條：跟存起來的一樣就顯示「已儲存」（頭尾的空格、換行也算內容）
+  const clean = !!d.id && d.term === init.term && d.en === init.en && d.note === init.note && projName === init.proj && dictName === init.dict;
   const saveOff = clean || !d.term.trim() || !d.en.trim() || !projName || !dictName || !!error;
 
   return (

@@ -586,11 +586,11 @@ function remapOverrides(o: Record<string, boolean>, fn: (cur: string, dictProjec
   return out;
 }
 
-/** 拿掉同一本字典裡完全一樣的詞條（原文、譯文、備註都一樣，前後空白不算），留第一筆；不同字典的不算重複 */
+/** 拿掉同一本字典裡完全一樣的詞條（原文、譯文、備註都一樣，頭尾的空格、換行也要一樣），留第一筆；不同字典的不算重複 */
 export function dedupeGlossary(glossary: GlossaryTerm[]): GlossaryTerm[] {
   const seen = new Set<string>();
   const out = glossary.filter((g) => {
-    const k = JSON.stringify([g.proj, g.dict, g.term.trim(), g.en.trim(), g.note.trim()]);
+    const k = JSON.stringify([g.proj, g.dict, g.term, g.en, g.note]);
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
@@ -603,7 +603,7 @@ export function dedupeDict(glossary: GlossaryTerm[], proj: string, dict: string)
   const seen = new Set<string>();
   const out = glossary.filter((g) => {
     if (g.proj !== proj || g.dict !== dict) return true;
-    const k = JSON.stringify([g.term.trim(), g.en.trim(), g.note.trim()]);
+    const k = JSON.stringify([g.term, g.en, g.note]);
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
@@ -1970,7 +1970,9 @@ export const useStore = create<Store>((set, get) => {
 
     openTerm(term, en) {
       const { proj, dict } = termTarget(get());
-      set({ termDraft: { id: null, term, en, note: '', dict, proj } });
+      // 自動帶入的文字：頭尾多選到的空格拿掉（按兩下選字會多選到後面的空格），換行留著
+      const tidy = (x: string) => x.replace(/^[ \t]+|[ \t]+$/g, '');
+      set({ termDraft: { id: null, term: tidy(term), en: tidy(en), note: '', dict, proj } });
     },
 
     openDictPaste(pairs) {
@@ -1984,8 +1986,8 @@ export const useStore = create<Store>((set, get) => {
       const projName = d.proj.trim() ? safeName(d.proj) : SHARED;
       // 新增詞條：記下這個專案這次加到哪本字典，下次預先選好
       if (!d.id) set({ lastDict: { ...get().lastDict, [currentProjectOf(get())]: { proj: projName, dict: dictName } } });
-      const data = { term: d.term.trim(), en: d.en.trim(), note: d.note.trim(), dict: dictName, proj: projName };
-      if (!data.term || !data.en) return;
+      const data = { term: d.term, en: d.en, note: d.note, dict: dictName, proj: projName };
+      if (!data.term.trim() || !data.en.trim()) return;
       const glossary: GlossaryTerm[] = d.id
         ? project.glossary.map((g) => (g.id === d.id ? { ...g, ...data } : g))
         : [...project.glossary, { id: 'u' + Date.now(), ...data }];

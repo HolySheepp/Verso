@@ -124,7 +124,7 @@ function activeTerms() {
   const current = currentProjectOf(s);
   // 字典功能關掉：不給 AI 字典
   const on = new Set(s.dictSettings.on ? p.dicts.filter((d) => dictEnabledIn(current, s.dictOverrides, d)).map((d) => dictKey(d.project, d.name)) : []);
-  return { terms: p.glossary.filter((g) => g.term && on.has(dictKey(g.proj, g.dict))), current };
+  return { terms: p.glossary.filter((g) => g.term.trim() && on.has(dictKey(g.proj, g.dict))), current };
 }
 
 /** 給 AI 的一個詞條：譯法，有備註時也帶上（哪個譯法的備註） */
@@ -146,7 +146,7 @@ export function lookupGlossary(words: string[], terms = activeTerms().terms) {
       for (const g of terms) { const t = foldText(g.term); if (pick(t)) { const list = m.get(g.term) ?? []; list.push(g); m.set(g.term, list); } }
       return [...m].slice(0, 10).map(([term, ts]) => glossItem(term, ts));
     };
-    const exact = group((t) => t === q);
+    const exact = group((t) => t.trim() === q);
     return { word: w, matches: exact.length ? exact : group((t) => t.includes(q) || q.includes(t)) };
   });
 }

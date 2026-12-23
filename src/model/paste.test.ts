@@ -98,6 +98,8 @@ describe('字典重複詞條', () => {
     const t = (id: string, term: string, en: string, note = '', proj = 'A', dict = 'd') => ({ id, term, en, note, proj, dict });
     const g = [t('1', '蘋果', 'apple'), t('2', '蘋果', 'apple '), t('3', '蘋果', 'apple', '水果'), t('4', '蘋果', 'apple', '', 'B'), t('5', '蘋果', 'apple', '', 'A', 'e')];
     // 不同專案、不同字典的不算重複
-    expect(dedupeGlossary(g).map((x) => x.id)).toEqual(['1', '3', '4', '5']);
+    // 頭尾的空格、換行也是內容：不一樣就不算重複
+    expect(dedupeGlossary(g).map((x) => x.id)).toEqual(['1', '2', '3', '4', '5']);
+    expect(dedupeGlossary([t('1', '蘋果\n', 'apple\n'), t('2', '蘋果', 'apple'), t('3', '蘋果\n', 'apple\n')]).map((x) => x.id)).toEqual(['1', '2']);
   });
 });

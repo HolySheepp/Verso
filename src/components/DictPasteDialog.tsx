@@ -59,7 +59,7 @@ export function DictPasteDialog() {
   if (!error && src && tgt && !fitsRows(tgt, sn)) error = tx('dictpaste.001', { sn, length: tgt.rows.length });
   // 原文或譯文空白的行略過（備註可以空白）
   const pairs: [string, string, string][] = src && tgt && !error
-    ? src.rows.map((s, i): [string, string, string] => [s.trim(), (tgt.rows[i] ?? '').trim(), (note?.rows[i] ?? '').trim()]).filter(([a, b]) => a && b)
+    ? src.rows.map((s, i): [string, string, string] => [s, tgt.rows[i] ?? '', note?.rows[i] ?? '']).filter(([a, b]) => a.trim() && b.trim())
     : [];
   // 什麼都沒貼：建立空的字典（之後自己加詞條）；貼了但沒有完整的一行就不能存
   const blank = !src?.rows.some((x) => x.trim()) && !tgt?.rows.some((x) => x.trim()) && !note?.rows.some((x) => x.trim());

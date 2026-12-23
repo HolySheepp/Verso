@@ -42,3 +42,11 @@ describe('xlsx 存檔', () => {
       terms.map(({ term, en, note, proj, dict }) => ({ term, en, note, proj, dict })));
   });
 });
+
+describe('字典頭尾的空格、換行', () => {
+  it('存檔再讀回來還在', () => {
+    const t = { id: '1', term: '攻擊\n', en: 'Attack ', note: ' 備註\n', proj: 'P', dict: 'D' };
+    const [b] = xlsxToDict('P', 'D', dictToXlsx([t]));
+    expect([b.term, b.en, b.note]).toEqual([t.term, t.en, t.note]);
+  });
+});
