@@ -2429,6 +2429,20 @@ export function filterPassOf(s: State, fileDoc: FileDoc, sheet: Sheet): ((i: num
   };
 }
 
+/** 目前頁簽通過篩選的條目（收起的也算），沒有篩選時是 null。資料沒變就用上次的結果 */
+export function filteredRows(s: State): number[] | null {
+  if (!filterOn(s.filter)) return null;
+  const { sheet, fileDoc } = currentOf(s);
+  const key = [sheet, fileDoc, s.project, s.filter, s.reported, s.checkSettings, currentFilters(s), setsOn(s, fileDoc)];
+  if (filteredCache && key.every((k, i) => k === filteredCache!.key[i])) return filteredCache.rows;
+  const pass = filterPassOf(s, fileDoc, sheet)!;
+  const rows: number[] = [];
+  sheet.entries.forEach((_, i) => { if (pass(i)) rows.push(i); });
+  filteredCache = { key, rows };
+  return rows;
+}
+let filteredCache: { key: unknown[]; rows: number[] } | null = null;
+
 export function visibleRows(s: State): number[] {
   const { sheet, fileDoc } = currentOf(s);
   const pass = filterPassOf(s, fileDoc, sheet);

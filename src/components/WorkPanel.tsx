@@ -12,7 +12,7 @@ import { useActiveTerms, useCurrentHits } from '../state/dictHits';
 import { matchIndex, skipInsert } from '../state/skipInsert';
 import { locateIssues } from '../model/checks';
 import { effectiveStd } from '../model/length';
-import { STAMP_EXCLUDE, currentOf, currentStamp, showToast, useStore, useStorePick, visibleIssues, currentFileStd, setsOn, setKey, sheetLayout, checkText, currentProjectOf } from '../state/store';
+import { STAMP_EXCLUDE, currentOf, filteredRows, currentStamp, showToast, useStore, useStorePick, visibleIssues, currentFileStd, setsOn, setKey, sheetLayout, checkText, currentProjectOf } from '../state/store';
 import { entryFits } from '../model/cellLimit';
 import { markName, markVisual } from '../model/marks';
 import { keyOf, type ActionId } from '../model/shortcuts';
@@ -165,7 +165,10 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   // 搜尋中：不能打字的框標出命中搜尋的字（字典、修改、參數的底線先不畫）；可以打字的框不標
   const sctx = useSearchCtx();
   const searchMarks = (field: string, text: string): MarkRange[] => (sctx ? rangesIn(sctx, cur, field, text).map((r) => ({ ...r, kind: 'search' as const })) : []);
-  const total = sheet.entries.length;
+  // 有篩選時：第幾條、共幾條都照篩選後的算；目前這條不在篩選結果裡就顯示「–」
+  const filtered = useStore(filteredRows);
+  const total = filtered ? filtered.length : sheet.entries.length;
+  const nth = filtered ? filtered.indexOf(sel) + 1 || '–' : sel + 1;
   const mode = s.mode;
   const customs = project.customMarks;
   const issues = visibleIssues(cur, s.reported, s.checkSettings, currentFileStd(s));
@@ -989,7 +992,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
 
       <div style={{ height: 40, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, fontSize: fz(12), color: 'var(--mute)' }}>
-          <span>{tx('work.049', { n: sel + 1, total })}</span>{MODE_HINTS[mode] && <span>{MODE_HINTS[mode]}</span>}
+          <span>{tx('work.049', { n: nth, total })}</span>{MODE_HINTS[mode] && <span>{MODE_HINTS[mode]}</span>}
           <button type="button" className="ib" aria-label={tx('work.051')} title={tx('work.052')} onClick={() => s.set({ lengthDialog: 'entry' })}
             style={{ height: 24, display: 'flex', alignItems: 'center', gap: 5, padding: '0 6px', margin: '-4px 0', background: 'transparent', border: 0, borderRadius: 6, color: cur.lengthStd !== undefined ? 'var(--accent2)' : 'var(--mute)', fontSize: fz(12) }}>
             <IconRuler size={14} />{cur.lengthStd !== undefined && tx('work.053')}

@@ -6,7 +6,7 @@ import { plugins } from '../plugins/registry';
 import { rowHook } from '../plugins/hooks';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { currentFilters, hasResolved, shownCount, currentOf, hasNote, hasTalk, hasPendingUpdate, passesFilter, searchTester, searchCtxOf, canReplace, replaceableFields, useStorePick, visibleIssues, currentFileStd } from '../state/store';
+import { currentFilters, filteredRows, hasResolved, shownCount, currentOf, hasNote, hasTalk, hasPendingUpdate, passesFilter, searchTester, searchCtxOf, canReplace, replaceableFields, useStorePick, visibleIssues, currentFileStd } from '../state/store';
 import { FilterPanel } from './FilterPanel';
 import { effectiveMark, markName, markVisual } from '../model/marks';
 import { columnToClipboard, parseHtmlTable, parseTsv, writeColumn } from '../model/clipboard';
@@ -379,6 +379,7 @@ export function EntryList() {
   // 每一條的標記和問題、各篩選的數量：條目、檢查結果、篩選變了才重算（選取、捲動不用重算）
   // 這個頁簽的自訂篩選條件：每一條符合哪些
   const cfs = useStore((st) => currentFilters(st));
+  const shownTotal = useStore((st) => filteredRows(st)?.length ?? currentOf(st).sheet.entries.length);
   // 收起組、條目串的篩選：在組裡、串裡的條目（展開與否都算）
   const setsLayout = setsActive ? sheetLayout(fileDoc, sheet, true) : null;
   const { all, cnt } = useMemo(() => {
@@ -987,7 +988,7 @@ export function EntryList() {
       <div style={{ height: 44, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 12px 0 16px', borderBottom: '1px solid var(--line)' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
           <span className="sec-label">{tx('list.017')}</span>
-          <span style={{ fontSize: fz(12), color: 'var(--mute)' }}>{tx('list.018', { n: sheet.entries.length })}</span>
+          <span style={{ fontSize: fz(12), color: 'var(--mute)' }}>{tx('list.018', { n: shownTotal })}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         {/* 外掛的按鈕（例如 AI） */}
