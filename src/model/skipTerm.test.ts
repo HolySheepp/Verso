@@ -81,10 +81,19 @@ describe('方框放在最前面、最後面', () => {
     expect(skipInsert('Attack [...1:T]', '攻擊小明', m, '', terms)).toEqual({ text: 'Attack Ming', slots: [] });
     expect(skipInsert('Attack [...1:]', '攻擊小明', m, '', terms)).toEqual({ text: 'Attack 小明', slots: [{ start: 7, end: 9 }] });
   });
-  it('最前面：從開頭略過；不跨換行、不跨句子時從那裡開始', () => {
-    expect(gap('甲\n乙。丙受到傷害', '[...1:LS]受到傷害')).toEqual(['甲\n乙。丙']);
-    expect(gap('甲\n乙。丙受到傷害', '[...1:S]受到傷害')).toEqual(['乙。丙']);
-    expect(gap('甲\n乙。丙受到傷害', '[...1:]受到傷害')).toEqual(['丙']);
+  it('最前面：只略過緊接在前面的專有名詞；不是專有名詞就不算命中', () => {
+    expect(gap('然後小明受到傷害', '[...1:LS]受到傷害', 1, ['小明'])).toEqual(['小明']);
+    expect(gap('小明受到傷害', '[...1:]受到傷害', 1, ['小明'])).toEqual(['小明']);
+    expect(gap('小明2次受到傷害', '[...1:LS]受到傷害', 1, ['小明'])).toEqual([]);
+    expect(gap('小明受到傷害', '[...1:LS]受到傷害')).toEqual([]);
+    expect(gap('受到傷害', '[...1:LS]受到傷害', 1, ['小明'])).toEqual([]);
+    expect(gap('大小明受到傷害', '[...1:LS]受到傷害', 1, ['小明', '大小明'])).toEqual(['大小明']);
+  });
+  it('前後都有方框：兩邊都要緊接專有名詞', () => {
+    const src = '小明攻擊小華，小明攻擊他，他攻擊小華', term = '[...1:LS]攻擊[...2:LS]', nouns = ['小明', '小華'];
+    expect(gap(src, term, 1, nouns)).toEqual(['小明']);
+    expect(gap(src, term, 2, nouns)).toEqual(['小華']);
+    expect(findHits(src, [g(term), ...nouns.map((x) => g(x))]).find((h) => h.skip)!.skip!.map((m) => [m.start, m.end])).toEqual([[0, 6]]);
   });
   it('出現好幾次：各自算；中間也有方框時一樣', () => {
     expect(gap('攻擊甲攻擊丙攻擊乙', '攻擊[...1:LS]', 1, ['甲', '乙'])).toEqual(['甲', '乙']);

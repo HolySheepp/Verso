@@ -5,7 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { SHARED, dictKey, type DictInfo, type GlossaryTerm } from '../model/types';
 import { hitSrc, currentProjectOf, dictEnabledIn, skillHits, useStore } from './store';
 import { stripTagDigits, tagSpans } from '../model/entrySets';
-import { compileSkip, findSkip, hasBox, type SkipMatch } from '../model/skipTerm';
+import { compileSkip, findSkip, hasBox, type Nouns, type SkipMatch } from '../model/skipTerm';
 
 export interface DictHit {
   /** 第一個譯名（Alt+數字插入這個）：目前專案的字典優先 */
@@ -59,14 +59,14 @@ export function findHits(src: string, terms: GlossaryTerm[], current?: string): 
   const text = foldText(src);
   const taken: boolean[] = new Array(src.length).fill(false);
   const hits: DictHit[] = [];
-  // 普通詞條命中的位置（開頭 → 結尾）：句尾的略過文字要緊接這些詞；用到才算
-  let nouns: Map<number, number> | undefined;
-  const nounEnd = (at: number) => (nouns ??= nounSpans(text, words)).get(at);
+  // 普通詞條命中的位置：句首、句尾的略過文字要緊接這些詞；用到才算
+  let found: Nouns | undefined;
+  const nouns = () => (found ??= nounSpans(text, words));
   // 長的詞優先：只用來排除被長詞蓋住的位置
   for (const { word, variants, skip } of words) {
     if (skip) {
       // 高級詞條：固定文字照順序出現；固定文字的位置被長詞擋住就不算，中間略過的文字不擋別的詞
-      const ms = findSkip(text, skip, src, nounEnd).filter((m) => !m.fixed.some((f) => taken.slice(f.start, f.end).some(Boolean)));
+      const ms = findSkip(text, skip, src, nouns).filter((m) => !m.fixed.some((f) => taken.slice(f.start, f.end).some(Boolean)));
       if (!ms.length) continue;
       ms.forEach((m) => m.fixed.forEach((f) => { for (let k = f.start; k < f.end; k++) taken[k] = true; }));
       hits.push({ term: variants[0], terms: variants, spans: ms.flatMap((m) => m.fixed), skip: ms });
@@ -96,11 +96,11 @@ function takeWord(text: string, word: string, taken: boolean[]): { start: number
   return spans;
 }
 
-/** 只看普通詞條（沒有略過文字的）時命中的位置：開頭 → 結尾 */
-function nounSpans(text: string, words: Prepared[]): Map<number, number> {
+/** 只看普通詞條（沒有略過文字的）時命中的位置 */
+function nounSpans(text: string, words: Prepared[]): Nouns {
   const taken: boolean[] = new Array(text.length).fill(false);
-  const out = new Map<number, number>();
-  for (const { word, skip } of words) if (!skip && text.includes(word)) takeWord(text, word, taken).forEach((s) => out.set(s.start, s.end));
+  const out: Nouns = { from: new Map(), to: new Map() };
+  for (const { word, skip } of words) if (!skip && text.includes(word)) takeWord(text, word, taken).forEach((s) => { out.from.set(s.start, s.end); out.to.set(s.end, s.start); });
   return out;
 }
 

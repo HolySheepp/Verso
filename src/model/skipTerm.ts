@@ -89,20 +89,14 @@ export function compileSkip(term: string, fold: (s: string) => string): Compiled
   return { segs, gaps, ...(head ? { head } : {}), ...(pend ? { tail: pend } : {}) };
 }
 
-/** 最前面的方框從哪裡開始略過：從 limit 起；不跨換行就從行首，不跨句子就從上一句的標點後 */
-function headGap(raw: string, limit: number, to: number, g: Gap) {
-  let s = raw.slice(limit, to);
-  if (!g.line) s = s.slice(Math.max(s.lastIndexOf('\n'), s.lastIndexOf('\r')) + 1);
-  if (!g.sent) for (let k = s.search(SENT_END); k >= 0; k = s.search(SENT_END)) s = s.slice(k + 1);
-  return { start: to - s.trimStart().length, end: to };
-}
+/** 普通詞條（專有名詞）在原文裡命中的位置：from 是開頭 → 結尾，to 是結尾 → 開頭 */
+export interface Nouns { from: Map<number, number>; to: Map<number, number> }
 
 /**
  * 在（fold 過的）原文裡找高級詞條：固定文字照順序出現，中間要有字，取最近的一段；重疊時短的優先。
- * 最前面的方框也要有字，最多略過到上一處命中為止。
- * 最後面的方框只略過緊接在後面的那一個專有名詞；nounEnd 回傳從某個位置開始的專有名詞到哪裡，沒有就不算命中
+ * 最前面、最後面的方框只略過緊接在前面、後面的那一個專有名詞，沒有就不算命中
  */
-export function findSkip(text: string, c: Compiled, raw: string, nounEnd: (at: number) => number | undefined): SkipMatch[] {
+export function findSkip(text: string, c: Compiled, raw: string, nouns: () => Nouns): SkipMatch[] {
   const cands: SkipMatch[] = [];
   const first = c.segs[0];
   for (let at = text.indexOf(first); at >= 0; at = text.indexOf(first, at + 1)) {
@@ -120,7 +114,7 @@ export function findSkip(text: string, c: Compiled, raw: string, nounEnd: (at: n
       fixed.push({ start: next, end: next + c.segs[k].length });
       pos = next + c.segs[k].length;
     }
-    if (ok && (!c.tail || nounEnd(pos) !== undefined)) cands.push({ start: at, end: pos, fixed, gaps });
+    if (ok && (!c.head || nouns().to.has(at)) && (!c.tail || nouns().from.has(pos))) cands.push({ start: at, end: pos, fixed, gaps });
   }
   // 短的優先，不重疊
   const out: SkipMatch[] = [];
@@ -131,13 +125,10 @@ export function findSkip(text: string, c: Compiled, raw: string, nounEnd: (at: n
   out.sort((a, b) => a.start - b.start);
   if (!c.head && !c.tail) return out;
   const put = (m: SkipMatch, g: Gap, at: { start: number; end: number }) => g.boxes.forEach((n, j) => m.gaps.set(n, j === 0 ? at : { start: at.end, end: at.end }));
-  // 先用固定文字的範圍算（後面會把前後略過的也算進 start、end）
-  const core = out.map((m) => ({ start: m.start, end: m.end }));
-  return out.filter((m, i) => {
-    const h = c.head && headGap(raw, core[i - 1]?.end ?? 0, core[i].start, c.head);
-    if (h && h.start >= h.end) return false;
-    if (h) { put(m, c.head!, h); m.start = h.start; }
-    if (c.tail) { const end = nounEnd(core[i].end)!; put(m, c.tail, { start: core[i].end, end }); m.end = end; }
-    return true;
-  });
+  for (const m of out) {
+    const { start, end } = m;
+    if (c.head) { m.start = nouns().to.get(start)!; put(m, c.head, { start: m.start, end: start }); }
+    if (c.tail) { m.end = nouns().from.get(end)!; put(m, c.tail, { start: end, end: m.end }); }
+  }
+  return out;
 }
