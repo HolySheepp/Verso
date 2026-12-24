@@ -89,13 +89,6 @@ export function compileSkip(term: string, fold: (s: string) => string): Compiled
   return { segs, gaps, ...(head ? { head } : {}), ...(pend ? { tail: pend } : {}) };
 }
 
-/** 最後面的方框略過到哪裡：到 limit 為止；不跨換行就到行尾，不跨句子就到句尾標點前（頭尾的空白不算） */
-function tailGap(raw: string, from: number, limit: number, g: Gap) {
-  let s = raw.slice(from, limit);
-  if (!g.line) s = s.split(/[\r\n]/, 1)[0];
-  if (!g.sent) { const k = s.search(SENT_END); if (k >= 0) s = s.slice(0, k); }
-  return { start: from, end: from + s.trimEnd().length };
-}
 /** 最前面的方框從哪裡開始略過：從 limit 起；不跨換行就從行首，不跨句子就從上一句的標點後 */
 function headGap(raw: string, limit: number, to: number, g: Gap) {
   let s = raw.slice(limit, to);
@@ -106,9 +99,10 @@ function headGap(raw: string, limit: number, to: number, g: Gap) {
 
 /**
  * 在（fold 過的）原文裡找高級詞條：固定文字照順序出現，中間要有字，取最近的一段；重疊時短的優先。
- * 最前面、最後面的方框也要有字，最多略過到上一處、下一處命中為止
+ * 最前面的方框也要有字，最多略過到上一處命中為止。
+ * 最後面的方框只略過緊接在後面的那一個專有名詞；nounEnd 回傳從某個位置開始的專有名詞到哪裡，沒有就不算命中
  */
-export function findSkip(text: string, c: Compiled, raw: string): SkipMatch[] {
+export function findSkip(text: string, c: Compiled, raw: string, nounEnd: (at: number) => number | undefined): SkipMatch[] {
   const cands: SkipMatch[] = [];
   const first = c.segs[0];
   for (let at = text.indexOf(first); at >= 0; at = text.indexOf(first, at + 1)) {
@@ -126,7 +120,7 @@ export function findSkip(text: string, c: Compiled, raw: string): SkipMatch[] {
       fixed.push({ start: next, end: next + c.segs[k].length });
       pos = next + c.segs[k].length;
     }
-    if (ok) cands.push({ start: at, end: pos, fixed, gaps });
+    if (ok && (!c.tail || nounEnd(pos) !== undefined)) cands.push({ start: at, end: pos, fixed, gaps });
   }
   // 短的優先，不重疊
   const out: SkipMatch[] = [];
@@ -141,10 +135,9 @@ export function findSkip(text: string, c: Compiled, raw: string): SkipMatch[] {
   const core = out.map((m) => ({ start: m.start, end: m.end }));
   return out.filter((m, i) => {
     const h = c.head && headGap(raw, core[i - 1]?.end ?? 0, core[i].start, c.head);
-    const t = c.tail && tailGap(raw, core[i].end, core[i + 1]?.start ?? raw.length, c.tail);
-    if ((h && h.start >= h.end) || (t && !raw.slice(t.start, t.end).trim())) return false;
+    if (h && h.start >= h.end) return false;
     if (h) { put(m, c.head!, h); m.start = h.start; }
-    if (t) { put(m, c.tail!, t); m.end = t.end; }
+    if (c.tail) { const end = nounEnd(core[i].end)!; put(m, c.tail, { start: core[i].end, end }); m.end = end; }
     return true;
   });
 }

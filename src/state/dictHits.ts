@@ -59,31 +59,48 @@ export function findHits(src: string, terms: GlossaryTerm[], current?: string): 
   const text = foldText(src);
   const taken: boolean[] = new Array(src.length).fill(false);
   const hits: DictHit[] = [];
+  // 普通詞條命中的位置（開頭 → 結尾）：句尾的略過文字要緊接這些詞；用到才算
+  let nouns: Map<number, number> | undefined;
+  const nounEnd = (at: number) => (nouns ??= nounSpans(text, words)).get(at);
   // 長的詞優先：只用來排除被長詞蓋住的位置
   for (const { word, variants, skip } of words) {
     if (skip) {
       // 高級詞條：固定文字照順序出現；固定文字的位置被長詞擋住就不算，中間略過的文字不擋別的詞
-      const ms = findSkip(text, skip, src).filter((m) => !m.fixed.some((f) => taken.slice(f.start, f.end).some(Boolean)));
+      const ms = findSkip(text, skip, src, nounEnd).filter((m) => !m.fixed.some((f) => taken.slice(f.start, f.end).some(Boolean)));
       if (!ms.length) continue;
       ms.forEach((m) => m.fixed.forEach((f) => { for (let k = f.start; k < f.end; k++) taken[k] = true; }));
       hits.push({ term: variants[0], terms: variants, spans: ms.flatMap((m) => m.fixed), skip: ms });
       continue;
     }
     if (!text.includes(word)) continue;
-    const spans: { start: number; end: number }[] = [];
-    for (let at = text.indexOf(word); at >= 0;) {
-      const end = at + word.length;
-      // 這個位置被長詞擋住：從下一個字繼續找
-      if (taken.slice(at, end).some(Boolean)) { at = text.indexOf(word, at + 1); continue; }
-      for (let k = at; k < end; k++) taken[k] = true;
-      spans.push({ start: at, end });
-      at = text.indexOf(word, end);
-    }
+    const spans = takeWord(text, word, taken);
     if (!spans.length) continue;
     hits.push({ term: variants[0], terms: variants, spans });
   }
   const out = hits.sort((a, b) => a.spans[0].start - b.spans[0].start);
   lastHits.set(words, { src, hits: out });
+  return out;
+}
+
+/** 一個詞出現的所有位置；被長詞擋住（taken）的不算，算到的位置記進 taken */
+function takeWord(text: string, word: string, taken: boolean[]): { start: number; end: number }[] {
+  const spans: { start: number; end: number }[] = [];
+  for (let at = text.indexOf(word); at >= 0;) {
+    const end = at + word.length;
+    // 這個位置被長詞擋住：從下一個字繼續找
+    if (taken.slice(at, end).some(Boolean)) { at = text.indexOf(word, at + 1); continue; }
+    for (let k = at; k < end; k++) taken[k] = true;
+    spans.push({ start: at, end });
+    at = text.indexOf(word, end);
+  }
+  return spans;
+}
+
+/** 只看普通詞條（沒有略過文字的）時命中的位置：開頭 → 結尾 */
+function nounSpans(text: string, words: Prepared[]): Map<number, number> {
+  const taken: boolean[] = new Array(text.length).fill(false);
+  const out = new Map<number, number>();
+  for (const { word, skip } of words) if (!skip && text.includes(word)) takeWord(text, word, taken).forEach((s) => out.set(s.start, s.end));
   return out;
 }
 

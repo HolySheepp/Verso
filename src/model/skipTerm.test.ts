@@ -61,31 +61,44 @@ describe('插入譯文', () => {
 
 describe('方框放在最前面、最後面', () => {
   const g = (term: string, en = 'x') => ({ id: term, term, en, note: '', dict: 'd', proj: 'p' });
-  const gap = (src: string, term: string, n = 1) => findHits(src, [g(term)]).flatMap((h) => h.skip!.map((m) => { const p = m.gaps.get(n)!; return src.slice(p.start, p.end); }));
-  it('最後面：略過到結尾；不跨換行、不跨句子時停在那裡；後面沒有字不算', () => {
-    expect(gap('獲得增益：力量。敏捷\n下一行', '獲得增益：[...1:LS]')).toEqual(['力量。敏捷\n下一行']);
-    expect(gap('獲得增益：力量。敏捷\n下一行', '獲得增益：[...1:S]')).toEqual(['力量。敏捷']);
-    expect(gap('獲得增益：力量。敏捷\n下一行', '獲得增益：[...1:L]')).toEqual(['力量']);
-    expect(gap('獲得增益：', '獲得增益：[...1:LS]')).toEqual([]);
+  const gap = (src: string, term: string, n = 1, nouns: string[] = []) => findHits(src, [g(term), ...nouns.map((x) => g(x))]).filter((h) => h.skip).flatMap((h) => h.skip!.map((m) => { const p = m.gaps.get(n)!; return src.slice(p.start, p.end); }));
+  it('最後面：只略過緊接在後面的專有名詞；不是專有名詞就不算命中', () => {
+    expect(gap('攻擊小明然後離開', '攻擊[...1:LS]', 1, ['小明'])).toEqual(['小明']);
+    expect(gap('攻擊小明', '攻擊[...1:]', 1, ['小明'])).toEqual(['小明']);
+    expect(gap('攻擊2次小明', '攻擊[...1:LS]', 1, ['小明'])).toEqual([]);
+    expect(gap('攻擊小明', '攻擊[...1:LS]')).toEqual([]);
+    expect(gap('攻擊', '攻擊[...1:LS]', 1, ['小明'])).toEqual([]);
+    // 取長的詞；被長詞蓋住的不算
+    expect(gap('攻擊小明王', '攻擊[...1:LS]', 1, ['小明', '小明王'])).toEqual(['小明王']);
+    expect(gap('攻擊小明天空', '攻擊[...1:LS]', 1, ['小明', '明天空'])).toEqual([]);
+    // 後面接的是另一個高級詞條：不算專有名詞
+    expect(gap('攻擊把劍給', '攻擊[...1:LS]', 1, ['把[...1:LS]給'])).toEqual(['劍']);
+  });
+  it('最後面沒勾帶入專有名詞：照樣命中，插入時留原文讓使用者填', async () => {
+    const { skipInsert } = await import('../state/skipInsert');
+    const terms = [g('攻擊[...1:LS]'), g('小明', 'Ming')];
+    const m = findHits('攻擊小明', terms)[0].skip![0];
+    expect(skipInsert('Attack [...1:T]', '攻擊小明', m, '', terms)).toEqual({ text: 'Attack Ming', slots: [] });
+    expect(skipInsert('Attack [...1:]', '攻擊小明', m, '', terms)).toEqual({ text: 'Attack 小明', slots: [{ start: 7, end: 9 }] });
   });
   it('最前面：從開頭略過；不跨換行、不跨句子時從那裡開始', () => {
     expect(gap('甲\n乙。丙受到傷害', '[...1:LS]受到傷害')).toEqual(['甲\n乙。丙']);
     expect(gap('甲\n乙。丙受到傷害', '[...1:S]受到傷害')).toEqual(['乙。丙']);
     expect(gap('甲\n乙。丙受到傷害', '[...1:]受到傷害')).toEqual(['丙']);
   });
-  it('出現好幾次：各自略過到下一處為止；中間也有方框時一樣', () => {
-    expect(gap('攻擊甲攻擊乙', '攻擊[...1:LS]')).toEqual(['甲', '乙']);
-    expect(gap('把劍給他', '把[...1:LS]給[...2:LS]', 2)).toEqual(['他']);
+  it('出現好幾次：各自算；中間也有方框時一樣', () => {
+    expect(gap('攻擊甲攻擊丙攻擊乙', '攻擊[...1:LS]', 1, ['甲', '乙'])).toEqual(['甲', '乙']);
+    expect(gap('把劍給他', '把[...1:LS]給[...2:LS]', 2, ['他'])).toEqual(['他']);
   });
   it('只有方框沒有文字的不算；一樣長時高級詞條優先', () => {
     expect(findHits('攻擊', [g('[...1:LS]')])).toEqual([]);
-    expect(findHits('攻擊甲', [g('攻擊'), g('攻擊[...1:LS]')]).map((h) => h.term.term)).toEqual(['攻擊[...1:LS]']);
+    expect(findHits('攻擊甲', [g('攻擊'), g('攻擊[...1:LS]'), g('甲')]).map((h) => h.term.term)).toEqual(['攻擊[...1:LS]', '甲']);
     expect(findHits('攻擊', [g('攻擊'), g('攻擊[...1:LS]')]).map((h) => h.term.term)).toEqual(['攻擊']);
   });
   it('插入譯文：帶入略過的那段；技能檔案的位置也對', async () => {
     const { skipInsert } = await import('../state/skipInsert');
     const src = '獲得{12#}層力量';
-    const h = findSkillHits(src, [g('獲得{#}層[...1:LS]')])[0];
+    const h = findSkillHits(src, [g('獲得{#}層[...1:LS]'), g('力量', 'Might')])[0];
     expect(skipInsert('Gain {#} stack(s) of [...1:T]', src, h.skip![0], '', [g('力量', 'Might')], undefined, h.term.term).text).toBe('Gain {12#} stack(s) of Might');
   });
 });
