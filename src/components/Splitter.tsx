@@ -7,6 +7,8 @@ interface Props {
   value: number;
   min: number;
   max: number;
+  /** 左右拉的分隔線：中間畫一條線，數字是整條（含兩邊空隙）的寬度 */
+  line?: number;
   /** 往上／往左拉時數值增加 */
   onChange(v: number): void;
 }
@@ -14,7 +16,7 @@ interface Props {
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** 可拖拉的分隔線。滑鼠靠近時，藍色握把會跟著游標並變長。 */
-export function Splitter({ dir, label, value, min, max, onChange }: Props) {
+export function Splitter({ dir, label, value, min, max, line, onChange }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const grip = useRef<HTMLSpanElement>(null);
   const drag = useRef<{ p: number; v: number } | null>(null);
@@ -82,7 +84,8 @@ export function Splitter({ dir, label, value, min, max, onChange }: Props) {
       }}
       style={dir === 'h'
         ? { height: 12, flexShrink: 0, position: 'relative', cursor: 'row-resize', touchAction: 'none' }
-        : { width: 8, flexShrink: 0, marginRight: -4, position: 'relative', zIndex: 2, cursor: 'col-resize', touchAction: 'none' }}>
+        : { width: line ?? 8, flexShrink: 0, marginRight: line ? 0 : -4, position: 'relative', zIndex: 2, cursor: 'col-resize', touchAction: 'none' }}>
+      {line && <span aria-hidden style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, marginLeft: -0.5, background: 'var(--line3)' }} />}
       <span ref={grip} className={'grip ' + (dir === 'h' ? 'grip-h' : 'grip-v')} />
     </div>
   );

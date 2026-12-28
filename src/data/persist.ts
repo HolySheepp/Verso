@@ -24,6 +24,8 @@ export interface AppConfig {
   checksOn?: boolean;
   /** 固定欄高的高度（px） */
   workH?: number;
+  /** 工作欄左右排列時，原文佔的比例（0–1） */
+  workSplit?: number;
   /** 工作欄高度：自動調整或固定欄高 */
   workFit?: 'auto' | 'fixed';
   /** 各模式顯示哪些輸入框 */

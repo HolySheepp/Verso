@@ -230,6 +230,8 @@ interface State {
   workFit: 'auto' | 'fixed';
   /** 各模式顯示哪些輸入框（工作欄右鍵切換）；沒記的照預設：原文、譯文顯示，修改框有修改或驗證模式才顯示 */
   workBoxes: Partial<Record<Mode, { src?: boolean; tgt?: boolean; mod?: boolean }>>;
+  /** 工作欄左右排列時，原文佔的比例（0–1） */
+  workSplit: number;
   sideW: number | null;
   workH: number | null;
   dictQuery: string;
@@ -1259,6 +1261,7 @@ export const useStore = create<Store>((set, get) => {
     hideWork: false,
     workFit: 'auto',
     workBoxes: {},
+    workSplit: 0.5,
     sideW: null,
     workH: null,
     dictQuery: '',

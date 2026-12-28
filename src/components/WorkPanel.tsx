@@ -58,6 +58,8 @@ const MODE_HINTS: Partial<Record<Mode, string>> = {
 };
 
 const labelRow: React.CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 18 };
+/** 標題列左邊：窄的時候不換行，放不下就截掉（上下不截，按鈕比這列高一點） */
+const titleSide: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, whiteSpace: 'nowrap', overflowX: 'clip' };
 const meta: React.CSSProperties = { display: 'flex', gap: 12, fontSize: fz(11.5), color: 'var(--mute)' };
 const smallBtn: React.CSSProperties = { flexShrink: 0, height: 20, padding: '0 8px', background: 'transparent', border: '1px solid var(--line4)', borderRadius: 5, color: 'var(--text2)', fontSize: fz(11) };
 const NO_EDITS: VEdit[] = [];
@@ -74,6 +76,14 @@ function markUnder(box: HTMLElement | null | undefined, selector: string, x: num
   });
   return found;
 }
+
+/** 原文有這麼多個換行（使用者自己換的行）以上：原文、譯文左右排列 */
+const WIDE_BREAKS = 3;
+/** 左右排列時每邊至少這麼寬；右邊有修改框時標題列有按鈕，要寬一點 */
+const COL_MIN = 200;
+const COL_MIN_MOD = 280;
+/** 分隔線（含兩邊的空隙）的寬度 */
+const COL_GAP = 16;
 
 /** 工作欄最矮的高度 */
 export const WORK_MIN = 220;
@@ -227,6 +237,16 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   const showTgt = boxes?.tgt ?? true;
   const showMod = boxes?.mod ?? showEdits;
   const anyBox = showSrc || showTgt || showMod;
+  // 長內容（公告、社群文字等）：原文在左，譯文（和修改）在右；按住看舊原文時不跟著變
+  const manyLines = Math.max(srcShown.split('\n').length, (cur.upd?.src ?? '').split('\n').length) > WIDE_BREAKS;
+  const wide = manyLines && showSrc && (showTgt || showMod);
+  // 左右排列時原文佔的比例（拖過就記住）；工作欄變寬變窄時照比例縮放
+  const split = useStore((st) => st.workSplit);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [rowW, setRowW] = useState(0);
+  const colW = Math.max(1, rowW - COL_GAP);
+  const rightMin = showMod ? COL_MIN_MOD : COL_MIN;
+  const rightMax = Math.max(rightMin, colW - COL_MIN);
   // 最下面看得到的框：發話者、ID 顯示在它的標題旁；問題提示也放這裡
   const bottom = showMod ? 'mod' : showTgt ? 'tgt' : showSrc ? 'src' : null;
   const spans = useMemo(() => spansOf(edits), [edits]);
@@ -264,7 +284,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   const fonts = useStore((st) => st.fonts);
   useLayoutEffect(() => {
     // 只量內容、寬度或字體有變的框：每次都量會強制整頁重新排版，打字會卡
-    const layoutKey = widthVer + '|' + JSON.stringify(fonts) + '|';
+    const layoutKey = widthVer + '|' + JSON.stringify(fonts) + '|' + (wide ? split : '') + '|';
     const m = (ta: HTMLTextAreaElement | null) => {
       if (!ta) return 42;
       const key = layoutKey + ta.style.padding + '|' + ta.value;
@@ -286,6 +306,8 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
       if (one && one !== oneLine) setOneLine(one);
     }
     setBoxH((o) => (o.src === next.src && o.tgt === next.tgt && o.mod === next.mod ? o : next));
+    const rw = rowRef.current?.clientWidth;
+    if (rw && rw !== rowW) setRowW(rw);
     const sec = sectionRef.current;
     const h = sec?.offsetHeight;
     if (h && h !== actualH) setActualH(h);
@@ -304,9 +326,10 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
           m += c.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
         }
         mins[b.dataset.block!] = Math.ceil(m);
-        total += mins[b.dataset.block!];
       });
-      if (blocks.length) total += 10 + 6 * (blocks.length - 1);
+      // 左右排列：看比較高的那一邊
+      const stack = (ks: string[]) => { const hs = ks.flatMap((k) => (k in mins ? [mins[k]] : [])); return hs.reduce((a, b) => a + b, 0) + 6 * Math.max(0, hs.length - 1); };
+      if (blocks.length) total += 10 + (wide ? Math.max(stack(['src']), stack(['tgt', 'mod'])) : stack(['src', 'tgt', 'mod']));
       setBlockMin((o) => (JSON.stringify(o) === JSON.stringify(mins) ? o : mins));
       if (total !== minPanel) setMinPanel(total);
     }
@@ -324,6 +347,8 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   const growPref: keyof typeof boxH = mode === 'verify' ? 'mod' : mode === 'source' ? 'src' : 'tgt';
   // 那個框隱藏時，給看得到的框（譯文、修改、原文的順序）
   const growKey: keyof typeof boxH = { src: showSrc, tgt: showTgt, mod: showMod }[growPref] ? growPref : showTgt ? 'tgt' : showMod ? 'mod' : 'src';
+  // 左右排列時原文自己一邊，多出來的空間左右兩邊各有一個框拿
+  const grows = (k: keyof typeof boxH) => (wide ? k === 'src' || k === (growKey !== 'src' ? growKey : showTgt ? 'tgt' : 'mod') : k === growKey);
   // 原文框右邊有原文更新的兩個按鈕時，框至少要放得下它們
   const srcButtons = (cur.upd?.src !== undefined ? 1 : 0) + (cur.upd?.removed || cur.upd?.src !== undefined ? (mode === 'view' ? 0 : 1) : 0);
   const srcToolH = srcButtons ? 14 + srcButtons * 26 : 0;
@@ -331,12 +356,12 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   const boxMin = (k: keyof typeof boxH) => (k === 'src' && srcToolH ? Math.max(srcToolH, oneLine) : (k === 'tgt' && !verify) || (k === 'mod' && verify) ? Math.max(66, oneLine) : oneLine);
   const boxProps = (k: keyof typeof boxH) => {
     const h = Math.max(boxH[k], boxMin(k));
-    return { 'data-box': boxMin(k), style: { position: 'relative', display: 'flex', flex: `${growKey === k ? 1 : 0} 1 ${h}px`, minHeight: boxMin(k) } as React.CSSProperties };
+    return { 'data-box': boxMin(k), style: { position: 'relative', display: 'flex', flex: `${grows(k) ? 1 : 0} 1 ${h}px`, minHeight: boxMin(k) } as React.CSSProperties };
   };
   // 每個框區塊：空間不夠時原文框先縮，主要的框（多出來的空間給它的那個）最後縮；最矮到框剩一行
   const blockStyle = (k: keyof typeof boxH): React.CSSProperties => ({
     display: 'flex', flexDirection: 'column', gap: 6, minHeight: blockMin[k] ?? 0,
-    flex: `${growKey === k ? 1 : 0} ${k === growKey ? 1 : k === 'src' ? 100 : 10} auto`,
+    ...(wide && k === 'src' ? { flex: `${split} 1 0px`, minWidth: COL_MIN } : { flex: `${grows(k) ? 1 : 0} ${grows(k) ? 1 : k === 'src' ? 100 : 10} auto` }),
   });
   // 工作欄高度：自動調整＝框跟內容一樣高（最高到 maxH）；固定欄高＝使用者定的高度，換條目不變，放不下的框出現捲動條
   const fixed = useStore((st) => st.workFit === 'fixed');
@@ -357,8 +382,10 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
     const el = { src: srcBlockRef, tgt: tgtBlockRef, mod: modBlockRef }[k].current;
     let gaps = 0;
     if (k === 'src') gaps = showTgt || showMod ? 12 : 0; else if (k === 'tgt') gaps = showSrc ? 6 : showMod ? 12 : 0; else gaps = showSrc || showTgt ? 6 : 0;
-    if (el && cur0[k]) blockH.current[mode] = { ...blockH.current[mode], [k]: el.offsetHeight + gaps };
-    const delta = blockH.current[mode]?.[k] ?? HIDDEN_BLOCK;
+    if (el && cur0[k] && !wide) blockH.current[mode] = { ...blockH.current[mode], [k]: el.offsetHeight + gaps };
+    // 左右排列（切換前或切換後）：少一個框或多一個框，高度不用變
+    const next = { ...cur0, [k]: !cur0[k] };
+    const delta = wide || (manyLines && next.src && (next.tgt || next.mod)) ? 0 : blockH.current[mode]?.[k] ?? HIDDEN_BLOCK;
     const all = useStore.getState().workBoxes;
     s.set({
       workBoxes: { ...all, [mode]: { ...(all[mode] ?? {}), [k]: !cur0[k] } },
@@ -701,8 +728,8 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
 
   const viewTip = viewOn ? tx('work.009') : texts.length ? tx('work.010') : tx('work.011');
   const who = (
-    <span style={{ display: 'flex', gap: 10, color: 'var(--text)' }}>
-      <span>{cur.speaker}</span>{cur.id && <span className="mono">#{cur.id}</span>}
+    <span style={{ display: 'flex', gap: 10, minWidth: 0, whiteSpace: 'nowrap', color: 'var(--text)' }}>
+      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cur.speaker}</span>{cur.id && <span className="mono">#{cur.id}</span>}
     </span>
   );
 
@@ -776,10 +803,10 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
         <IconChevD size={12} sw={2.4} />
       </button>
       {anyBox && <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', gap: 12 }}>
-        <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div ref={rowRef} style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: wide ? 'row' : 'column', gap: wide ? 0 : 6 }}>
           {showSrc && <div ref={srcBlockRef} data-block="src" style={blockStyle('src')}>
           <div style={labelRow}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={titleSide}>
               <label htmlFor="verso-source" className="sec-label">{tx('work.018')}</label>
               {bottom === 'src' && who}
               {srcEditable && (
@@ -794,7 +821,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
                 </span>
               )}
             </span>
-            <span style={meta}><span>{tx('work.024', { n: (showNewSrc ? newSrc! : cur.src).length })}</span></span>
+            <span style={{ ...meta, flexShrink: 0 }}><span>{tx('work.024', { n: (showNewSrc ? newSrc! : cur.src).length })}</span></span>
           </div>
           <div {...boxProps('src')}>
           <textarea maxLength={MAX_CELL_CHARS} id="verso-source" ref={setSrcEl} value={showNewSrc ? newSrc : srcShown} readOnly={!srcEditable || showNewSrc || !!chainView} onFocus={editFocus} onBlur={editBlur}
@@ -840,9 +867,13 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
           </div>
           </div>}
 
+          {wide && <Splitter dir="v" line={COL_GAP} label={tx('work.split')} value={Math.round(Math.min(rightMax, Math.max(rightMin, colW * (1 - split))))} min={rightMin} max={rightMax} onChange={(v) => s.set({ workSplit: 1 - v / colW })} />}
+
+          {/* 上下排列時這層不佔位置：排法改變時輸入框不會重建，打字不中斷 */}
+          <div style={wide ? { flex: `${1 - split} 1 0px`, minWidth: rightMin, display: 'flex', flexDirection: 'column', gap: 6 } : { display: 'contents' }}>
           {showTgt && <div ref={tgtBlockRef} data-block="tgt" style={blockStyle('tgt')}>
-          <div style={{ ...labelRow, marginTop: showSrc ? 6 : 0, gap: 12 }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <div style={{ ...labelRow, marginTop: showSrc && !wide ? 6 : 0, gap: 12 }}>
+            <span style={titleSide}>
               <label htmlFor="verso-target" className="sec-label">{tx('work.029')}</label>
               {bottom === 'tgt' && who}
               {!tgtEditable && !verify && (
@@ -886,9 +917,9 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
 
           {showMod && (
             <div ref={modBlockRef} data-block="mod" style={blockStyle('mod')}>
-              <div style={{ ...labelRow, marginTop: showSrc || showTgt ? 6 : 0, gap: 12 }}>
+              <div style={{ ...labelRow, marginTop: (showSrc && !wide) || showTgt ? 6 : 0, gap: 12 }}>
                 {/* 有修改框時檢查的是修改框，問題提示也放在這裡 */}
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <span style={titleSide}>
                   <label htmlFor="verso-edit" className="sec-label">{tx('work.032')}</label>
                   {bottom === 'mod' && who}
                   {bottom === 'mod' && issueNote}
@@ -920,6 +951,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
               </div>
             </div>
           )}
+          </div>
         </div>
 
         {/* 右側按鈕目前是示範用的暫代功能，之後再決定 */}

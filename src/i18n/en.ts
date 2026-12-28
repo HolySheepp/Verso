@@ -618,6 +618,7 @@ export const EN: Partial<Record<TextKey, string>> = {
   'work.003': 'Cannot edit under Read-Only mode',
   'work.004': 'Source Edit Mode',
   'work.005': 'Resize Work Panel',
+  'work.split': 'Resize Source and Translation',
   'work.006': 'Work Panel',
   'work.007': 'Select mark. Current: {v1}',
   'work.008': 'Skip',
