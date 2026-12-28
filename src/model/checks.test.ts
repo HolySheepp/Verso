@@ -42,6 +42,10 @@ describe('標點檢測', () => {
     expect(ids('', 'Hi 旅人.')).toEqual(['cjk']);
     expect(msgs('', 'Hi　there.')).toEqual(['有全形符號 全形空格']);
     expect(msgs('', 'Wait… go.')).toEqual(['有全形符號 …']);
+    // ／和＼不算全形符號
+    expect(ids('', 'Go ＼left／ now.')).toEqual([]);
+    expect(msgs('', 'A／B，C.')).toEqual(['有全形符號 ，']);
+    expect(locateIssues('A／B，C.', new Set(['fullwidth'])).map((r) => [r.start, r.end])).toEqual([[3, 4]]);
   });
 
   it('成對符號', () => {

@@ -24,6 +24,9 @@ export const CHECKS: { id: CheckId; label: string }[] = [
   { id: 'overflow', get label() { return tx('check.013'); } },
 ];
 
+/** 全形符號；／和＼不算 */
+const FULLWIDTH = /(?![／＼])[　-〿＀-￯…‥]/g;
+
 export type CheckSettings = Record<CheckId, boolean>;
 
 export const defaultCheckSettings = (): CheckSettings =>
@@ -145,7 +148,7 @@ export function runChecks(src: string, tgt: string): Issue[] {
   if (end && !endsWell(end)) add('ending', '', tx('check.018'));
 
   // 全形符號
-  const fw = Array.from(new Set(tgt.match(/[　-〿＀-￯…‥]/g) ?? []));
+  const fw = Array.from(new Set(tgt.match(FULLWIDTH) ?? []));
   if (fw.length) add('fullwidth', fw.join(''), tx('check.019', { v1: fw.map((c) => (c === '　' ? tx('check.fullwidthSpace') : c)).join(' ') }));
 
   // 成對符號
@@ -251,7 +254,7 @@ function badDots(tgt: string): { text: string; index: number }[] {
 export function locateIssues(tgt: string, checks: Set<CheckId>): { start: number; end: number }[] {
   const out: { start: number; end: number }[] = [];
   const all = (re: RegExp) => { for (const m of tgt.matchAll(re)) out.push({ start: m.index!, end: m.index! + m[0].length }); };
-  if (checks.has('fullwidth')) all(/[　-〿＀-￯…‥]/g);
+  if (checks.has('fullwidth')) all(FULLWIDTH);
   if (checks.has('doubleSpace')) all(/ {2,}/g);
   if (checks.has('edgeSpace')) all(/^\s+|\s+$/g);
   if (checks.has('repeatPunct')) {
