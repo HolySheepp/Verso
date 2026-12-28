@@ -946,6 +946,7 @@ export const EN: Partial<Record<TextKey, string>> = {
   'cloud.loadFailed': 'Couldn\'t read "{name}": {reason}',
   'cloud.writeFailed': 'Target text for "{name}" was not written back: {reason}',
   'cloud.missingId': 'These IDs weren\'t found in "{name}", so their target text was not written back: {ids}',
+  'cloud.srcMoved': 'These IDs appear more than once in "{name}" and no row with the same source text was found, so their target text was not written back: {ids}',
   'cloud.errLogin': 'Not signed in to Google. Sign in under Settings > Cloud.',
   'cloud.errClient': 'Please enter the Client ID first',
   'cloud.errTimeout': 'Sign-in took too long. Please try again.',

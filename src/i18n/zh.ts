@@ -409,6 +409,7 @@ export const ZH = {
   'cloud.loadFailed': '讀不到「{name}」：{reason}', // 雲端模式：警告
   'cloud.writeFailed': '「{name}」的譯文沒有寫回：{reason}', // 雲端模式：警告
   'cloud.missingId': '「{name}」找不到這些 ID，譯文沒有寫回：{ids}', // 雲端模式：警告
+  'cloud.srcMoved': '「{name}」這些 ID 有好幾條，Google 表上找不到原文相同的那一條，譯文沒有寫回：{ids}', // 雲端模式：警告
   'cloud.errLogin': '還沒登入 Google，請到設定 > 雲端登入', // 雲端模式：錯誤
   'cloud.errClient': '請先填用戶端 ID', // 雲端模式：錯誤
   'cloud.errTimeout': '等太久沒有完成登入，請再試一次', // 雲端模式：錯誤

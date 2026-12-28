@@ -99,4 +99,75 @@ describe('雲端寫回後重讀', () => {
     await a.sync.refreshAll(true, SID);
     expect(a.ents()[0].tgt).toBe('夜 (Night)\n【夜】');
   });
+
+  // 同 ID 的條目：在 Verso 讀取後，別人在 Google 上動了列
+  const two = [['X', '', 'S1', '', ''], ['X', '', 'S2', '', '']];
+  const tgts = (a: any) => a.G().slice(1).map((r: string[]) => (r[2] ?? '') + ':' + (r[3] ?? ''));
+  it.each([['X'], ['']])('同 ID（%j）的列被插入、刪除、搬動：譯文寫到原文相同的那一列', async (id) => {
+    const rows = two.map((r) => [id, ...r.slice(1)]);
+    const cases: [(g: string[][]) => void, string[]][] = [
+      [(g) => g.splice(1, 0, [id, '', 'S0', '', '']), ['S0:', 'S1:', 'S2:T2']],
+      [(g) => g.splice(1, 1), ['S2:T2']],
+      [(g) => g.push(g.splice(1, 1)[0]), ['S2:T2', 'S1:']],
+    ];
+    for (const [move, want] of cases) {
+      fsFiles.clear();
+      const a = await boot(rows);
+      a.useStore.setState({ selBy: { '0:0': 0 } });
+      a.patch(a.ents()[1].uid, (x) => ({ ...x, tgt: 'T2' }));
+      move(a.G());
+      await a.sync.flush(SID, true);
+      expect(tgts(a)).toEqual(want);
+      await a.sync.refreshAll(true, SID);
+      expect(a.ents().map((e) => e.src + ':' + e.tgt)).toEqual(want);
+    }
+  });
+
+  it('正在編輯的條目還沒寫回就重讀：譯文跟著原文走，不會跑到同 ID 的另一條', async () => {
+    fsFiles.clear();
+    const a = await boot(two);
+    a.useStore.setState({ sheetBy: { 0: 0 }, selBy: { '0:0': 0 } });
+    a.patch(a.ents()[0].uid, (x) => ({ ...x, tgt: 'T1' }));
+    a.G().splice(1, 0, ['X', '', 'S0', '', '']);
+    await a.sync.refreshAll(true, SID);
+    expect(a.ents().map((e) => e.src + ':' + e.tgt)).toEqual(['S0:', 'S1:T1', 'S2:']);
+    expect(new Set(a.ents().map((e) => e.uid)).size).toBe(3);
+    await a.sync.flush(SID, true);
+    expect(tgts(a)).toEqual(['S0:', 'S1:T1', 'S2:']);
+  });
+
+  it('同 ID 的那一列被刪掉：不寫到別條，並提醒', async () => {
+    fsFiles.clear();
+    const a = await boot(two);
+    a.patch(a.ents()[0].uid, (x) => ({ ...x, tgt: 'T1' }));
+    a.G().splice(1, 1);
+    await a.sync.flush(SID, true);
+    expect(tgts(a)).toEqual(['S2:']);
+    expect(JSON.stringify(a.useStore.getState().toast)).toContain('X');
+  });
+
+  it('同 ID 的那一列只是原文被改：先不寫，重讀後照樣寫回；ID 不重複的直接寫', async () => {
+    fsFiles.clear();
+    const a = await boot([...two, ['Y', '', 'SY', '', '']]);
+    a.useStore.setState({ selBy: { '0:0': 1 } });
+    a.patch(a.ents()[0].uid, (x) => ({ ...x, tgt: 'T1' }));
+    a.patch(a.ents()[2].uid, (x) => ({ ...x, tgt: 'TY' }));
+    a.G()[1][2] = 'S1b'; a.G()[3][2] = 'SYb';
+    await a.sync.flush(SID, true);
+    expect(tgts(a)).toEqual(['S1b:', 'S2:', 'SYb:TY']);
+    await a.sync.refreshAll(true, SID);
+    await a.sync.flush(SID, true);
+    expect(tgts(a)).toEqual(['S1b:T1', 'S2:', 'SYb:TY']);
+  });
+
+  it('沒寫回就關掉、期間同 ID 的列動過：重開後譯文還在原本那一條', async () => {
+    fsFiles.clear();
+    let a = await boot(two);
+    a.useStore.setState({ selBy: { '0:0': 1 } });
+    (globalThis as any).__fail = true; a.patch(a.ents()[0].uid, (x) => ({ ...x, tgt: 'T1' }));
+    await a.sync.flush(SID, true); await a.sync.saveCachesNow(); (globalThis as any).__fail = false;
+    a.G().splice(1, 0, ['X', '', 'S0', '', '']);
+    a = await boot(null);
+    expect(a.ents().map((e) => e.src + ':' + e.tgt)).toEqual(['S0:', 'S1:T1', 'S2:']);
+  });
 });

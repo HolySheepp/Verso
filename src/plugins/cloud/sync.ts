@@ -120,7 +120,7 @@ const rmKeyOf = new Map<string, string>();
  * unsent：還沒寫回 Google 的譯文、備註（寫回失敗、衝突還沒選就關掉）和當時的比較基準；
  * 下次開啟時放回去，跟 Google 現值比對後照一般流程寫回（Google 上也被改過就跳衝突，不直接蓋）
  */
-interface Unsent { tgt?: string; bTgt?: string; bCell?: string; note?: string; comments?: string; bNote?: string; bComments?: string }
+interface Unsent { tgt?: string; bTgt?: string; bCell?: string; note?: string; comments?: string; bNote?: string; bComments?: string; /** 當時 Google 上的原文：同 ID 有好幾條時，靠它認出是哪一條 */ bSrc?: string }
 type Kept = Pick<Entry, 'mark' | 'keptMark' | 'sugg' | 'ver' | 'skipCheck' | 'skipSugg' | 'lengthStd' | 'pending'> & { unsent?: Unsent };
 async function cacheFile(sid: string) {
   const dir = await join(await appDataDir(), 'cloud', 'cache');
@@ -158,6 +158,7 @@ function saveCacheSoon(doc: FileDoc) {
         if (b && e.tgt !== b.tgt) Object.assign(unsent, { tgt: e.tgt, bTgt: b.tgt, bCell: b.cell });
         if (b && (e.note !== b.note || commentsToText(e.comments) !== (b.comments ?? ''))) Object.assign(unsent, { note: e.note, comments: commentsToText(e.comments), bNote: b.note, bComments: b.comments ?? '' });
         const hasUnsent = Object.keys(unsent).length > 0;
+        if (hasUnsent) unsent.bSrc = b!.src;
         if (!e.mark && !e.sugg && !e.ver && !e.skipCheck && !e.skipSugg && !e.lengthStd && !e.keptMark && !hasUnsent) return;
         m[keys[i]] = { mark: e.mark, keptMark: e.keptMark, sugg: e.sugg, ver: e.ver, skipCheck: e.skipCheck, skipSugg: e.skipSugg, lengthStd: e.lengthStd, pending: e.pending, ...(hasUnsent ? { unsent } : {}) };
       });
@@ -469,8 +470,8 @@ function buildSheet(tab: CloudTab, rows: string[][], prev: Sheet | undefined, ke
   const fresh = columnsToEntries(fieldsToColumns(rows, map));
   const keys = keysOf(fresh);
   const rmKeys = rmKeysOf(fresh);
-  const old = new Map<string, Entry>();
-  if (prev) { const pk = keysOf(prev.entries); prev.entries.forEach((e, i) => old.set(base.get(e.uid)?.key ?? pk[i], e)); }
+  const old = matchOld(fresh, keys, prev);
+  const unsentOf = placeUnsent(fresh, keys, kept);
   const entries = fresh.map((n, i): Entry | null => {
     // 移除的條目：不讀
     if (removed.has(rmKeys[i]) || removed.has(keys[i])) return null;
@@ -493,7 +494,7 @@ function buildSheet(tab: CloudTab, rows: string[][], prev: Sheet | undefined, ke
     // 沒選備註欄的檔案：留言只存在資料表，不用跟 Google 的備註格對（對不到的留言會被當成別人刪掉）
     const parsed = tab.fields.note ? parseNote(n.note, rComments) : { base: '', threads: rComments };
     const extraNotes = tab.extras?.length ? tab.extras.map((x) => ({ name: x.name, text: rows[row]?.[x.col] ?? '' })) : undefined;
-    const o = old.get(keys[i]);
+    const o = old[i];
     const b = o ? base.get(o.uid) : undefined;
     let e: Entry;
     /** 留著自己還沒寫回的欄位：那些欄位的比較基準也留舊的，寫回時才比得出 Google 上被人改過（跳衝突，不直接蓋掉） */
@@ -528,7 +529,8 @@ function buildSheet(tab: CloudTab, rows: string[][], prev: Sheet | undefined, ke
       const same = (Object.keys(next) as (keyof Entry)[]).every((k) => next[k] === o[k]);
       e = same ? o : next;
     } else {
-      const { unsent: u, ...k } = kept?.[keys[i]] ?? {};
+      const { unsent: _, ...k } = kept?.[keys[i]] ?? {};
+      const u = unsentOf.get(keys[i]);
       e = { ...n, tgt: rTgt, tgt0: rTgt, pending: false, ...k, comments: parsed.threads, noteBase: parsed.base, ...(extraNotes ? { extraNotes } : {}) };
       // 上次沒寫回的譯文、備註：放回去，比較基準用當時的（寫回時 Google 上也被改過就跳衝突）
       if (u?.tgt !== undefined) { e.tgt = u.tgt; keep.tgt = true; }
@@ -570,6 +572,49 @@ function buildSheet(tab: CloudTab, rows: string[][], prev: Sheet | undefined, ke
   }
   const same = prev && prev.name === tab.title && prev.entries.length === entries.length && entries.every((e, i) => e === prev.entries[i]);
   return same ? prev! : { name: tab.title, gid: tab.gid, entries };
+}
+
+/**
+ * 讀進來的每一條是軟體裡原本的哪一條：先看「ID 第幾個」而且原文一樣的，再找同 ID、原文一樣的
+ * （別人插入、刪除、搬動了同 ID 的列），最後才只看「ID 第幾個」（原文被改過）。每條只會對到一次
+ */
+function matchOld(fresh: Entry[], keys: string[], prev: Sheet | undefined): (Entry | undefined)[] {
+  const out: (Entry | undefined)[] = fresh.map(() => undefined);
+  if (!prev) return out;
+  const pk = keysOf(prev.entries);
+  const byKey = new Map<string, Entry>(), byText = new Map<string, Entry[]>();
+  const text = (id: string, src: string) => id + '\u0000' + src;
+  prev.entries.forEach((e, i) => {
+    const b = base.get(e.uid);
+    byKey.set(b?.key ?? pk[i], e);
+    const t = text(b?.id ?? e.id, b?.src ?? e.src);
+    const l = byText.get(t);
+    if (l) l.push(e); else byText.set(t, [e]);
+  });
+  const used = new Set<Entry>();
+  const take = (i: number, e: Entry | undefined) => { if (e && !used.has(e)) { out[i] = e; used.add(e); } };
+  fresh.forEach((n, i) => { const e = byKey.get(keys[i]); if (e && (base.get(e.uid)?.src ?? e.src) === n.src) take(i, e); });
+  fresh.forEach((n, i) => { if (!out[i]) take(i, byText.get(text(n.id, n.src))?.find((e) => !used.has(e))); });
+  fresh.forEach((_, i) => { if (!out[i]) take(i, byKey.get(keys[i])); });
+  return out;
+}
+
+/** 上次沒寫回的內容要放回哪一條：同 ID 的列動過時，放回原文一樣的那一條（回傳「ID 第幾個」→ 沒寫回的內容） */
+function placeUnsent(fresh: Entry[], keys: string[], kept: Record<string, Kept> | undefined): Map<string, Unsent> {
+  const out = new Map<string, Unsent>();
+  const at = new Map(keys.map((k, i) => [k, i]));
+  const moved: [string, Unsent][] = [];
+  for (const [k, v] of Object.entries(kept ?? {})) {
+    if (!v.unsent) continue;
+    const i = at.get(k);
+    if (v.unsent.bSrc === undefined || (i !== undefined && fresh[i].src === v.unsent.bSrc)) out.set(k, v.unsent); else moved.push([k, v.unsent]);
+  }
+  for (const [k, u] of moved) {
+    const id = k.slice(0, k.lastIndexOf('\u0000'));
+    const i = fresh.findIndex((n, j) => n.id === id && n.src === u.bSrc && !out.has(keys[j]));
+    if (i >= 0) out.set(keys[i], u); else if (!out.has(k)) out.set(k, u);
+  }
+  return out;
 }
 
 const sameComments = (a: Entry['comments'], b: Entry['comments']) => a === b || commentsToText(a) === commentsToText(b);
@@ -753,13 +798,34 @@ async function flushInner(sid: string, all: boolean): Promise<void> {
         // 用 ID 重新找列（別人可能插入或刪除了列）
         const cols = [tab.fields.id.col, tab.fields.tgt.col, tab.fields.note?.col ?? tab.fields.tgt.col, tab.fields.speaker?.col ?? tab.fields.tgt.col, tab.fields.src?.col ?? tab.fields.tgt.col];
         const [ids, tgts, notes, speakers, srcs] = await readCols(sid, tab.title, cols);
-        const idRows = toFieldMap(tab.fields, Math.max(ids.length, tgts.length) - 1).id!.rows;
+        const idRows = toFieldMap(tab.fields, Math.max(ids.length, tgts.length, srcs.length) - 1).id!.rows;
         // ID 照原樣比，不去掉前後空格：讀取時「第幾個」也是照原樣算的（「BGM」和「BGM 」是兩個 ID），不然會寫到別條的列
         const rowsOf = new Map<string, number[]>();
         idRows.forEach((r) => { const id = ids[r] ?? ''; if (!rowsOf.has(id)) rowsOf.set(id, []); rowsOf.get(id)!.push(r); });
+        const sameId = new Map<string, Entry[]>();
+        sh.entries.forEach((e) => { const id = base.get(e.uid)?.id ?? e.id; const l = sameId.get(id); if (l) l.push(e); else sameId.set(id, [e]); });
+        /**
+         * 這條現在在哪一列。ID 不重複：照 ID 找。同 ID 有好幾條（或 ID 是空的）：原文也要一樣才算，
+         * 對不上就找同 ID、原文一樣的列（別人插入、刪除、搬動了列）；還是找不到就不寫
+         */
+        const rowFor = (e: Entry, key: string, b: Base): number | 'src' | undefined => {
+          const rows = rowsOf.get(b.id) ?? [];
+          const n = Number(key.split('\u0000')[1]);
+          const at = b.id.trim() ? rows[n] : b.row;
+          const mates = sameId.get(b.id) ?? [];
+          if (!tab.fields.src || (b.id.trim() && n === 0 && rows.length < 2 && mates.length < 2)) return at;
+          if (at !== undefined && (srcs[at] ?? '') === b.src) return at;
+          const hits = rows.filter((r) => (srcs[r] ?? '') === b.src);
+          if (hits.length === 1) return hits[0];
+          // ID、原文都一樣的有好幾條：條數沒變才照順序對
+          const twins = mates.filter((x) => base.get(x.uid)?.src === b.src);
+          if (hits.length) return hits.length === twins.length ? hits[twins.findIndex((x) => x.uid === e.uid)] : 'src';
+          // 自己也改了原文：照原本的位置，下面會問要用哪一個
+          return at !== undefined && effSrc(e) !== b.src ? at : 'src';
+        };
         const cells: { gid: number; row: number; col: number; rich: Rich }[] = [];
         const done: { e: Entry; key: string; w: ReturnType<typeof wanted>; row: number }[] = [];
-        const missing: string[] = [];
+        const missing: string[] = [], srcMoved: string[] = [];
         // 留言：資料表現在記的（別人可能同時留了）跟自己的合併
         // 沒選備註欄的檔案：備註、留言只存在資料表，照樣跟別人同時留的合併
         const fdNow = did ? await readData(sid, true) : undefined;
@@ -768,9 +834,8 @@ async function flushInner(sid: string, all: boolean): Promise<void> {
           const { e: e0, key, b } = x;
           let e = e0, w = x.w;
           if (tab.fields.note || did) {
-            const n = Number(key.split('\u0000')[1]);
-            const row0 = b.id.trim() ? rowsOf.get(b.id)?.[n] : b.row;
-            const rn0 = !tab.fields.note ? '' : row0 !== undefined ? notes[row0] ?? '' : b.note;
+            const row0 = rowFor(e, key, b);
+            const rn0 = !tab.fields.note ? '' : typeof row0 === 'number' ? notes[row0] ?? '' : b.note;
             const dataThreads = textToComments(fdNow?.rows.get(dataKey(sh.gid!, key))?.v[D.comments]);
             const theirs = tab.fields.note ? parseNote(rn0, dataThreads) : { base: '', threads: dataThreads };
             const comments = mergeComments(textToComments(b.comments), e.comments ?? [], theirs.threads);
@@ -789,10 +854,9 @@ async function flushInner(sid: string, all: boolean): Promise<void> {
           asInternal(() => useStore.setState({ project: { ...p, files: p.files.map((f) => (f.fid !== doc.fid ? f : { ...f, sheets: f.sheets.map((s2) => (s2.gid !== sh.gid ? s2 : { ...s2, entries: s2.entries.map((y) => { const m = byUid.get(y.uid); return m ? { ...y, note: m.note, comments: m.comments, noteBase: m.noteBase } : y; }) })) })) } }));
         }
         for (const { e, key, b, w } of changed) {
-          const n = Number(key.split('\u0000')[1]);
-          // ID 是空的：只能用讀取時的列
-          const row = b.id.trim() ? rowsOf.get(b.id)?.[n] : b.row;
+          const row = rowFor(e, key, b);
           if (row === undefined) { missing.push(b.id || '?'); continue; }
+          if (row === 'src') { srcMoved.push(b.id.trim() || '?'); continue; }
           // ID、發話者、原文：在讀取後被別人改過就先問（ID 是用來找列的，找得到就是沒被改）
           const plain = (v: string) => ({ text: v, runs: [] });
           const sp = (v: string) => (v === '無' ? '' : v);
@@ -843,6 +907,7 @@ async function flushInner(sid: string, all: boolean): Promise<void> {
         if (keysBefore) await rekey(sid, sh.gid!, keysBefore, await rowKeys(sid, tab.title, tab.fields), (r) => r);
         // 寫回成功：本機暫存裡「還沒寫回」的記錄跟著更新（免得下次開啟又當成沒寫回）
         if (done.length) { const f = fileOf(sid); if (f) saveCacheSoon(f); }
+        if (srcMoved.length) showToast(tx('cloud.srcMoved', { name: sh.name, ids: [...new Set(srcMoved)].slice(0, 5).join(tx('common.sep')) }), { warn: true });
         if (missing.length) showToast(tx('cloud.missingId', { name: sh.name, ids: missing.slice(0, 5).join(tx('common.sep')) }), { warn: true });
       } catch (e) {
         const msg = tx('cloud.writeFailed', { name: doc.name, reason: errText(e) });
