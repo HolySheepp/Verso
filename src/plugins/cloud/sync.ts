@@ -754,8 +754,9 @@ async function flushInner(sid: string, all: boolean): Promise<void> {
         const cols = [tab.fields.id.col, tab.fields.tgt.col, tab.fields.note?.col ?? tab.fields.tgt.col, tab.fields.speaker?.col ?? tab.fields.tgt.col, tab.fields.src?.col ?? tab.fields.tgt.col];
         const [ids, tgts, notes, speakers, srcs] = await readCols(sid, tab.title, cols);
         const idRows = toFieldMap(tab.fields, Math.max(ids.length, tgts.length) - 1).id!.rows;
+        // ID 照原樣比，不去掉前後空格：讀取時「第幾個」也是照原樣算的（「BGM」和「BGM 」是兩個 ID），不然會寫到別條的列
         const rowsOf = new Map<string, number[]>();
-        idRows.forEach((r) => { const id = (ids[r] ?? '').trim(); if (!rowsOf.has(id)) rowsOf.set(id, []); rowsOf.get(id)!.push(r); });
+        idRows.forEach((r) => { const id = ids[r] ?? ''; if (!rowsOf.has(id)) rowsOf.set(id, []); rowsOf.get(id)!.push(r); });
         const cells: { gid: number; row: number; col: number; rich: Rich }[] = [];
         const done: { e: Entry; key: string; w: ReturnType<typeof wanted>; row: number }[] = [];
         const missing: string[] = [];
@@ -768,7 +769,7 @@ async function flushInner(sid: string, all: boolean): Promise<void> {
           let e = e0, w = x.w;
           if (tab.fields.note || did) {
             const n = Number(key.split('\u0000')[1]);
-            const row0 = b.id.trim() ? rowsOf.get(b.id.trim())?.[n] : b.row;
+            const row0 = b.id.trim() ? rowsOf.get(b.id)?.[n] : b.row;
             const rn0 = !tab.fields.note ? '' : row0 !== undefined ? notes[row0] ?? '' : b.note;
             const dataThreads = textToComments(fdNow?.rows.get(dataKey(sh.gid!, key))?.v[D.comments]);
             const theirs = tab.fields.note ? parseNote(rn0, dataThreads) : { base: '', threads: dataThreads };
@@ -790,7 +791,7 @@ async function flushInner(sid: string, all: boolean): Promise<void> {
         for (const { e, key, b, w } of changed) {
           const n = Number(key.split('\u0000')[1]);
           // ID 是空的：只能用讀取時的列
-          const row = b.id.trim() ? rowsOf.get(b.id.trim())?.[n] : b.row;
+          const row = b.id.trim() ? rowsOf.get(b.id)?.[n] : b.row;
           if (row === undefined) { missing.push(b.id || '?'); continue; }
           // ID、發話者、原文：在讀取後被別人改過就先問（ID 是用來找列的，找得到就是沒被改）
           const plain = (v: string) => ({ text: v, runs: [] });

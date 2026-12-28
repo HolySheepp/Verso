@@ -75,4 +75,28 @@ describe('雲端寫回後重讀', () => {
     await a.sync.refreshAll(true, SID);
     expect(a.ents().map((e) => e.id)).toEqual(['a', 'b', 'N']);
   });
+
+  it('ID 只差前後空格的兩條：各自寫回自己的列，譯文不會變空白、也不會寫到另一條', async () => {
+    for (const first of ['', 'old']) {
+      fsFiles.clear();
+      const a = await boot([['BGM ', '', 'S1', first, ''], ['BGM', '', '歌名《夜》', '', ''], [' BGM', '', 'S3', '', '']]);
+      a.useStore.setState({ selBy: { '0:0': 0 } });
+      a.patch(a.ents()[1].uid, (x) => ({ ...x, tgt: 'Song "夜"', mark: 'doubt' }));
+      await a.sync.flush(SID, true);
+      await a.sync.refreshAll(true, SID);
+      expect(a.useCloud.getState().conflicts).toEqual([]);
+      expect(a.G().slice(1).map((r) => r[3] ?? '')).toEqual([first, 'Song "夜"', '']);
+      expect(a.ents().map((e) => e.tgt)).toEqual([first, 'Song "夜"', '']);
+    }
+  });
+
+  it('譯文裡有中文：寫回後重讀還在', async () => {
+    fsFiles.clear();
+    const a = await boot([['a', '', '歌名《夜》', '', ''], ['b', '', 'SB', '', '']]);
+    a.useStore.setState({ selBy: { '0:0': 1 } });
+    a.patch(a.ents()[0].uid, (x) => ({ ...x, tgt: '夜 (Night)\n【夜】' }));
+    await a.sync.flush(SID, true);
+    await a.sync.refreshAll(true, SID);
+    expect(a.ents()[0].tgt).toBe('夜 (Night)\n【夜】');
+  });
 });
