@@ -254,6 +254,10 @@ export const ZH = {
   'work.fit': '工作欄高度', // 工作欄空白處右鍵選單，滑鼠移上去展開下面兩項
   'work.fitAuto': '自動調整', // 框跟內容一樣高
   'work.fitFixed': '固定欄高', // 用現在的高度，換條目不變
+  'work.layout': '工作欄排列方式', // 工作欄空白處右鍵選單，滑鼠移上去展開下面三項
+  'work.layoutAuto': '自動', // 原文有 3 個以上換行時左右排列，其他上下排列
+  'work.layoutCol': '上下排列',
+  'work.layoutRow': '左右排列',
   'work.boxes': '顯示的輸入框', // 工作欄空白處右鍵選單的名稱（讀螢幕軟體用）
   'cloud.versoConvert': '偵測到 Verso 存檔格式的分頁：已自動選好範圍。儲存時標記、建議翻譯、修改等會搬進 Verso 資料表，表上這些 Verso 用的欄會刪掉（轉成雲端檔）。', // 雲端模式：設定 Google 表
   'cloud.versoNoData': '偵測到 Verso 存檔格式的分頁：已自動選好範圍。要把標記等也搬過去，請先在設定 > 雲端填 Verso 資料表。', // 雲端模式：設定 Google 表

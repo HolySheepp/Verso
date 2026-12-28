@@ -31,6 +31,8 @@ import { listDicts, loadEnabled, reloadDicts } from './dicts';
 import { writeCell } from './api';
 import { commentsToText, composeNote, mergeComments, parseNote, textToComments } from '../../model/comments';
 import { fileDone, fileProgress } from '../../model/progress';
+import { hasPlace, placesFor } from '../../state/places';
+import { movePos } from '../../model/places';
 import { addTab, appendRows, errText, meta, readCols, readRich, readTabs, sidOf, writeRich, writeRows, type Rich } from './api';
 import { blueStart, markToText, noteCell, richSig, stripMarkup, textToMark, tgtCell } from './format';
 import { allSheets, dataSid, configSaved, setConfig, toFieldMap, useCloud, type CloudSets, type CloudSheet, type CloudTab, type Conflict, type FieldRange, type Fields } from './config';
@@ -661,7 +663,13 @@ async function loadSheetInner(sid: string, quiet: boolean, retry: boolean): Prom
     const doc: FileDoc = { ...(cur0 ?? {}), fid: fidOf(sid), cloud: { sid }, name: m.title, project: cur0?.project ?? project, sheets, lengthStd: conf.lengthStd, ...(conf.skill ? { skill: true } : { skill: undefined }), filters: fileFilters, filterSets: fileSets };
     const cur = useStore.getState().project!;
     const at = cur.files.findIndex((f) => f.fid === doc.fid);
-    asInternal(() => useStore.setState({ project: { ...cur, files: at >= 0 ? cur.files.map((f, i) => (i === at ? doc : f)) : [...cur.files, doc] } }));
+    const files = at >= 0 ? cur.files.map((f, i) => (i === at ? doc : f)) : [...cur.files, doc];
+    // 空殼讀完：頁簽可能變多，停在同一個分頁；各頁簽回到上次處理到的條目
+    const st = useStore.getState();
+    let { sheetBy } = st;
+    const tab = at >= 0 && cur.files[at].cloud?.stub && sheetBy[at] !== undefined ? cur.files[at].sheets[sheetBy[at]]?.gid : undefined;
+    if (tab !== undefined) { const { [at]: _, ...rest } = sheetBy; const k = sheets.findIndex((x) => x.gid === tab); sheetBy = k >= 0 ? { ...rest, [at]: k } : rest; }
+    asInternal(() => useStore.setState({ project: { ...cur, files }, ...placesFor(files, { sheetBy, selBy: st.selBy }) }));
     loaded.add(sid);
     fillChains(sid);
     return true;
@@ -941,7 +949,10 @@ function resetCloudFiles() {
     // 上一個團隊的專案也拿掉（本地檔案、本地字典還在用的留著）
     const used = new Set([SHARED, ...p.files.filter((f) => !f.cloud).map((f) => f.project), ...p.dicts.filter((d) => !d.cloud).map((d) => d.project)]);
     const gone = new Set([...p.files.filter((f) => f.cloud).map((f) => f.project), ...useStore.getState().cloudProjects, ...oldProjects]);
-    asInternal(() => useStore.setState({ project: { ...p, files: p.files.filter((f) => !f.cloud), projects: p.projects.filter((x) => used.has(x) || !gone.has(x)) } }));
+    const files = p.files.filter((f) => !f.cloud);
+    const s = useStore.getState();
+    const file = Math.max(0, files.findIndex((f) => f === p.files[s.file]));
+    asInternal(() => useStore.setState({ file, ...movePos(p.files, files, s), project: { ...p, files, projects: p.projects.filter((x) => used.has(x) || !gone.has(x)) } }));
   }
 }
 
@@ -1004,7 +1015,8 @@ export async function enterCloud(step: (p: number, text: string) => void = () =>
   const sid = currentSid();
   step(0.65, tx('cloud.boot3'));
   if (sid && fileOf(sid)?.cloud?.stub) await loadSheet(sid);
-  if (sid && lastPos?.sid === sid) restorePos(lastPos);
+  // 有記工作進度的檔案，讀完就已經在上次的位置
+  if (sid && lastPos?.sid === sid && !hasPlace(fidOf(sid))) restorePos(lastPos);
   step(1, tx('cloud.boot3'));
 }
 

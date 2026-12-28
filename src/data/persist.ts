@@ -26,6 +26,8 @@ export interface AppConfig {
   workH?: number;
   /** 工作欄左右排列時，原文佔的比例（0–1） */
   workSplit?: number;
+  /** 工作欄排列方式 */
+  workLayout?: 'auto' | 'col' | 'row';
   /** 工作欄高度：自動調整或固定欄高 */
   workFit?: 'auto' | 'fixed';
   /** 各模式顯示哪些輸入框 */
@@ -521,7 +523,7 @@ export interface RecoveryState {
 }
 
 /** 讀文字檔；安全存檔中途當機時，原檔可能還在 .bak */
-async function readTextSafe(path: string): Promise<string> {
+export async function readTextSafe(path: string): Promise<string> {
   try { return await io.readText(path); } catch { return await io.readText(path + '.bak'); }
 }
 

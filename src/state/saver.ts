@@ -20,6 +20,8 @@ import { DEFAULT_QS } from '../model/quickSearch';
 import { DEFAULT_DICT } from '../model/skipTerm';
 import { dictKey, newFileId, type CustomMark, type DictInfo, type FileDoc, type GlossaryTerm, type ProjectData } from '../model/types';
 import { startTm } from './tm';
+import { applyPlaces, hasPlace, rememberPlaces, startPlaces, trimPlacesLater } from './places';
+import { movePos } from '../model/places';
 import { aiAllows, DEFAULT_GENERAL, currentOf, currentProjectOf, dictEnabledIn, showToast, useStore, type SaveError } from './store';
 import { applyLang, setPacks, systemLang } from '../i18n/lang';
 import { setIdMarks } from '../i18n';
@@ -445,7 +447,7 @@ async function persistConfig(patch: Partial<AppConfig> = {}) {
   config = {
     ...config, ...patch,
     saveRoot: s.saveRoot, autosaveMin: s.autosaveMin, uiLang: s.uiLang, devMode: s.devMode, showIds: s.showIds, aiEnabled: s.aiEnabled, setOpen: s.setOpen, localFilters: s.localFilters, localFilterSets: s.localFilterSets, lastDict: s.lastDict, aiSkillTranslate: s.aiSkillTranslate, aiSkillVerify: s.aiSkillVerify, aiExtra: s.aiExtra, theme: s.theme, accent: s.accent, customAccents: s.customAccents, rainbowUnlocked: s.rainbowUnlocked, fonts: s.fonts, recentFonts: s.recentFonts,
-    shortcuts: s.shortcuts, checkSettings: s.checkSettings, checksOn: s.checksOn, workBoxes: s.workBoxes, workFit: s.workFit, workH: s.workH ?? undefined, workSplit: s.workSplit, dictOverrides: s.dictOverrides, tmMin: s.tmMin, tmAuto: s.tmAuto, quickSearch: s.quickSearch, dictSettings: s.dictSettings, tmOverrides: s.tmOverrides, general: s.general, collapsedProjects: s.collapsedProjects, colWidths: s.colWidths, finishLine: s.finishLine, lengthPresets: s.lengthPresets,
+    shortcuts: s.shortcuts, checkSettings: s.checkSettings, checksOn: s.checksOn, workBoxes: s.workBoxes, workFit: s.workFit, workH: s.workH ?? undefined, workSplit: s.workSplit, workLayout: s.workLayout, dictOverrides: s.dictOverrides, tmMin: s.tmMin, tmAuto: s.tmAuto, quickSearch: s.quickSearch, dictSettings: s.dictSettings, tmOverrides: s.tmOverrides, general: s.general, collapsedProjects: s.collapsedProjects, colWidths: s.colWidths, finishLine: s.finishLine, lengthPresets: s.lengthPresets,
   };
   try { await saveConfig(config); } catch { /* 設定存不下不影響使用 */ }
   // 啟動畫面用：下次一開就知道要鋪什麼底色
@@ -457,12 +459,15 @@ function restorePosition(p: ProjectData, last?: LastPosition) {
   if (!last) return;
   const f = p.files.findIndex((x) => x.name === last.file && (!last.project || x.project === last.project));
   if (f < 0) return;
+  // 有記工作進度的檔案：各頁簽已經在上次的位置，只要換到這個檔案
+  if (hasPlace(p.files[f].fid)) { useStore.setState({ file: f }); return; }
   const sh = p.files[f].sheets.findIndex((x) => x.name === last.sheet);
   if (sh < 0) { useStore.setState({ file: f }); return; }
   const entries = p.files[f].sheets[sh].entries;
   let i = last.id ? entries.findIndex((e) => e.id === last.id) : -1;
   if (i < 0) i = Math.min(last.index, Math.max(0, entries.length - 1));
-  useStore.setState({ file: f, sheetBy: { [f]: sh }, selBy: { [f + ':' + sh]: i } });
+  const s = useStore.getState();
+  useStore.setState({ file: f, sheetBy: { ...s.sheetBy, [f]: sh }, selBy: { ...s.selBy, [f + ':' + sh]: i } });
 }
 
 /** 啟動：讀設定、載入存檔資料夾裡所有專案的檔案和字典 */
@@ -521,6 +526,7 @@ export async function startApp(boots: Boot[] = []) {
     workFit: config.workFit ?? 'auto',
     workH: config.workH ?? null,
     workSplit: config.workSplit && config.workSplit > 0 && config.workSplit < 1 ? config.workSplit : 0.5,
+    workLayout: config.workLayout ?? 'auto',
     lengthPresets: config.lengthPresets ?? [],
     // 第一次開啟（設定裡沒有）時跟系統語言
     uiLang: config.uiLang || systemLang(),
@@ -555,6 +561,8 @@ export async function startApp(boots: Boot[] = []) {
     project = r.data; last = r.last; migrated = r.remapped; newIds = r.newIds;
     if (r.unreadable.length) useStore.setState({ unreadable: r.unreadable });
   } catch { /* 讀不到就從空的開始 */ }
+  // 各檔案的工作進度：先讀好，下面換上專案時就回到記下的位置
+  await startPlaces();
   // 先記下已存的內容再換專案，避免監聽到變動時誤判成未存
   markSaved(project, true);
   useStore.setState({ project, file: 0, sheetBy: {}, selBy: {}, history: emptyHistory(), saveStatus: 'saved' });
@@ -590,6 +598,7 @@ export async function startApp(boots: Boot[] = []) {
   booted = true;
   useStore.setState({ loading: { p: 1, text: tx('save.013') } });
   startFolderWatch();
+  trimPlacesLater();
   // 讓進度條停在填滿的樣子一下再進主畫面
   setTimeout(() => useStore.setState({ loading: null }), 220);
   watch();
@@ -629,7 +638,7 @@ function watch() {
     }
     // 設定改了就存到設定檔
     if (s.theme !== prev.theme || s.accent !== prev.accent || s.customAccents !== prev.customAccents || s.rainbowUnlocked !== prev.rainbowUnlocked || s.fonts !== prev.fonts || s.recentFonts !== prev.recentFonts || s.shortcuts !== prev.shortcuts || s.checkSettings !== prev.checkSettings
-      || s.dictOverrides !== prev.dictOverrides || s.tmMin !== prev.tmMin || s.tmAuto !== prev.tmAuto || s.quickSearch !== prev.quickSearch || s.dictSettings !== prev.dictSettings || s.tmOverrides !== prev.tmOverrides || s.general !== prev.general || s.collapsedProjects !== prev.collapsedProjects || s.colWidths !== prev.colWidths || s.finishLine !== prev.finishLine || s.checksOn !== prev.checksOn || s.workBoxes !== prev.workBoxes || s.workFit !== prev.workFit || s.workH !== prev.workH || s.workSplit !== prev.workSplit || s.lengthPresets !== prev.lengthPresets || s.autosaveMin !== prev.autosaveMin || s.saveRoot !== prev.saveRoot || s.uiLang !== prev.uiLang || s.devMode !== prev.devMode || s.showIds !== prev.showIds || s.aiEnabled !== prev.aiEnabled || s.setOpen !== prev.setOpen || s.localFilters !== prev.localFilters || s.localFilterSets !== prev.localFilterSets || s.lastDict !== prev.lastDict || s.aiSkillTranslate !== prev.aiSkillTranslate || s.aiSkillVerify !== prev.aiSkillVerify || s.aiExtra !== prev.aiExtra) {
+      || s.dictOverrides !== prev.dictOverrides || s.tmMin !== prev.tmMin || s.tmAuto !== prev.tmAuto || s.quickSearch !== prev.quickSearch || s.dictSettings !== prev.dictSettings || s.tmOverrides !== prev.tmOverrides || s.general !== prev.general || s.collapsedProjects !== prev.collapsedProjects || s.colWidths !== prev.colWidths || s.finishLine !== prev.finishLine || s.checksOn !== prev.checksOn || s.workBoxes !== prev.workBoxes || s.workFit !== prev.workFit || s.workH !== prev.workH || s.workSplit !== prev.workSplit || s.workLayout !== prev.workLayout || s.lengthPresets !== prev.lengthPresets || s.autosaveMin !== prev.autosaveMin || s.saveRoot !== prev.saveRoot || s.uiLang !== prev.uiLang || s.devMode !== prev.devMode || s.showIds !== prev.showIds || s.aiEnabled !== prev.aiEnabled || s.setOpen !== prev.setOpen || s.localFilters !== prev.localFilters || s.localFilterSets !== prev.localFilterSets || s.lastDict !== prev.lastDict || s.aiSkillTranslate !== prev.aiSkillTranslate || s.aiSkillVerify !== prev.aiSkillVerify || s.aiExtra !== prev.aiExtra) {
       clearTimeout(configTimer);
       configTimer = setTimeout(() => void persistConfig(), 400);
     }
@@ -735,8 +744,10 @@ async function discardChanges(target: string | null) {
   const cloudOnly = p.projects.filter((x) => useStore.getState().cloudProjects.includes(x) && !saved.projects.includes(x));
   const next: ProjectData = { ...p, files, customMarks: saved.customs ?? p.customMarks, projects: saved.projects.length ? [...saved.projects, ...cloudOnly] : p.projects };
   const idx = Math.max(0, files.findIndex((f) => fileKey(f) === target));
-  // 檔案可能少了，位置一律重設，避免指到不存在的檔案
+  // 檔案可能少了，位置一律重設，避免指到不存在的檔案；再照記下的工作進度回到原本的條目
+  rememberPlaces();
   useStore.setState({ project: next, file: idx, sheetBy: {}, selBy: {}, cellSel: null, reported: {}, viewOn: false, peek: false, saveStatus: 'saved' });
+  applyPlaces();
   markSaved(next);
   // 復原紀錄是退回之前的內容，已經對不上了
   useStore.getState().clearUndo();
@@ -786,7 +797,8 @@ export async function resolveRecovery(choice: 'restore' | 'discard') {
   // 停在原本開著的檔案
   const curKey = s.project.files[s.file] ? fileKey(s.project.files[s.file]) : null;
   const idx = Math.max(0, files.findIndex((f) => fileKey(f) === curKey));
-  useStore.setState({ project: next, file: idx, cellSel: null, reported: {} });
+  // 檔案的順序可能不一樣：位置照檔案換
+  useStore.setState({ project: next, file: idx, ...movePos(s.project.files, files, s), cellSel: null, reported: {} });
   useStore.getState().clearUndo();
   // 啟動時可能已經因為別的原因把暫存復原資料夾清掉了：不能假設裡面還有這些檔案，
   // 一律當成沒有暫存過，讓下一次自動存檔把恢復的內容全部重新寫進去

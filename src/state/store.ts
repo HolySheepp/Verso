@@ -232,6 +232,8 @@ interface State {
   workBoxes: Partial<Record<Mode, { src?: boolean; tgt?: boolean; mod?: boolean }>>;
   /** 工作欄左右排列時，原文佔的比例（0–1） */
   workSplit: number;
+  /** 工作欄排列方式：auto 看原文有幾個換行，col 一律上下，row 一律左右 */
+  workLayout: 'auto' | 'col' | 'row';
   sideW: number | null;
   workH: number | null;
   dictQuery: string;
@@ -1262,6 +1264,7 @@ export const useStore = create<Store>((set, get) => {
     workFit: 'auto',
     workBoxes: {},
     workSplit: 0.5,
+    workLayout: 'auto',
     sideW: null,
     workH: null,
     dictQuery: '',

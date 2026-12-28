@@ -85,6 +85,9 @@ const COL_MIN_MOD = 280;
 /** 分隔線（含兩邊的空隙）的寬度 */
 const COL_GAP = 16;
 
+/** 左右排列時框最矮的高度：放得下最右邊的四顆按鈕 */
+const SIDE_TOOLS = 162;
+
 /** 工作欄最矮的高度 */
 export const WORK_MIN = 220;
 
@@ -239,7 +242,10 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   const anyBox = showSrc || showTgt || showMod;
   // 長內容（公告、社群文字等）：原文在左，譯文（和修改）在右；按住看舊原文時不跟著變
   const manyLines = Math.max(srcShown.split('\n').length, (cur.upd?.src ?? '').split('\n').length) > WIDE_BREAKS;
-  const wide = manyLines && showSrc && (showTgt || showMod);
+  // 右鍵選單可以固定成上下或左右
+  const layout = useStore((st) => st.workLayout);
+  const beside = layout === 'row' || (layout === 'auto' && manyLines);
+  const wide = beside && showSrc && (showTgt || showMod);
   // 左右排列時原文佔的比例（拖過就記住）；工作欄變寬變窄時照比例縮放
   const split = useStore((st) => st.workSplit);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -353,7 +359,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
   const srcButtons = (cur.upd?.src !== undefined ? 1 : 0) + (cur.upd?.removed || cur.upd?.src !== undefined ? (mode === 'view' ? 0 : 1) : 0);
   const srcToolH = srcButtons ? 14 + srcButtons * 26 : 0;
   // 框最矮一行；框右上角有按鈕（記錄、歷史譯文）時至少放得下兩顆按鈕
-  const boxMin = (k: keyof typeof boxH) => (k === 'src' && srcToolH ? Math.max(srcToolH, oneLine) : (k === 'tgt' && !verify) || (k === 'mod' && verify) ? Math.max(66, oneLine) : oneLine);
+  const boxMin = (k: keyof typeof boxH) => (k === 'src' && wide ? Math.max(SIDE_TOOLS, srcToolH, oneLine) : k === 'src' && srcToolH ? Math.max(srcToolH, oneLine) : (k === 'tgt' && !verify) || (k === 'mod' && verify) ? Math.max(66, oneLine) : oneLine);
   const boxProps = (k: keyof typeof boxH) => {
     const h = Math.max(boxH[k], boxMin(k));
     return { 'data-box': boxMin(k), style: { position: 'relative', display: 'flex', flex: `${grows(k) ? 1 : 0} 1 ${h}px`, minHeight: boxMin(k) } as React.CSSProperties };
@@ -385,7 +391,7 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
     if (el && cur0[k] && !wide) blockH.current[mode] = { ...blockH.current[mode], [k]: el.offsetHeight + gaps };
     // 左右排列（切換前或切換後）：少一個框或多一個框，高度不用變
     const next = { ...cur0, [k]: !cur0[k] };
-    const delta = wide || (manyLines && next.src && (next.tgt || next.mod)) ? 0 : blockH.current[mode]?.[k] ?? HIDDEN_BLOCK;
+    const delta = wide || (beside && next.src && (next.tgt || next.mod)) ? 0 : blockH.current[mode]?.[k] ?? HIDDEN_BLOCK;
     const all = useStore.getState().workBoxes;
     s.set({
       workBoxes: { ...all, [mode]: { ...(all[mode] ?? {}), [k]: !cur0[k] } },
@@ -1012,12 +1018,18 @@ function WorkPanelInner({ height, maxH }: { height: number; maxH: number }) {
               { key: 'fit:auto', label: tx('work.fitAuto'), checked: !fixed },
               { key: 'fit:fixed', label: tx('work.fitFixed'), checked: fixed },
             ] },
+            { key: 'layout', label: tx('work.layout'), sub: [
+              { key: 'layout:auto', label: tx('work.layoutAuto'), checked: layout === 'auto' },
+              { key: 'layout:col', label: tx('work.layoutCol'), checked: layout === 'col' },
+              { key: 'layout:row', label: tx('work.layoutRow'), checked: layout === 'row' },
+            ] },
           ]}
           onPick={(k) => {
             setBoxMenu(null);
             // 固定欄高：把現在的高度當作固定欄高
             if (k === 'fit:auto') s.set({ workFit: 'auto' });
             else if (k === 'fit:fixed') s.set({ workFit: 'fixed', workH: actualH });
+            else if (k.startsWith('layout:')) s.set({ workLayout: k.slice(7) as 'auto' | 'col' | 'row' });
             else toggleBox(k as 'src' | 'tgt' | 'mod');
           }} />
       )}
