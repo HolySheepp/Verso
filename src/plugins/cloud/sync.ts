@@ -20,7 +20,7 @@ import { fillTemplate, normalizeGroups } from '../../model/entrySets';
 import { ensureCols, insertRowsAt, moveRowsSeq, deleteRows, renameTab, deleteTab } from './api';
 import { colName } from '../../model/importSel';
 import { blankEntry, insertRows, moveRows } from '../../model/cells';
-import { applyUpdate, type AlignRow, type NewRow } from '../../model/srcUpdate';
+import { applyUpdate, similarity, type AlignRow, type NewRow } from '../../model/srcUpdate';
 import { insertCol, deleteCols } from './api';
 import { ENTRY_HEADERS, readUpd } from '../../data/xlsxio';
 import { toFields } from './config';
@@ -33,7 +33,7 @@ import { commentsToText, composeNote, mergeComments, parseNote, textToComments }
 import { fileDone, fileProgress } from '../../model/progress';
 import { hasPlace, placesFor } from '../../state/places';
 import { movePos } from '../../model/places';
-import { addTab, appendRows, errText, meta, readCols, readRich, readTabs, sidOf, writeRich, writeRows, type Rich } from './api';
+import { addTab, appendRows, errText, meta, readCols, readRich, readTabs, sidOf, writeCells, writeRich, writeRows, type Rich } from './api';
 import { blueStart, markToText, noteCell, richSig, stripMarkup, textToMark, tgtCell } from './format';
 import { allSheets, dataSid, configSaved, setConfig, toFieldMap, useCloud, type CloudSets, type CloudSheet, type CloudTab, type Conflict, type FieldRange, type Fields } from './config';
 
@@ -107,6 +107,34 @@ const keysOf = (entries: { id: string }[]) => {
   const seen = new Map<string, number>();
   return entries.map((e) => { const n = seen.get(e.id) ?? 0; seen.set(e.id, n + 1); return e.id + '\u0000' + n; });
 };
+const countIds = (list: { id: string }[]) => { const m = new Map<string, number>(); list.forEach((x) => m.set(x.id, (m.get(x.id) ?? 0) + 1)); return m; };
+/**
+ * 用「ID 第幾個」記的東西，現在是哪一條的（舊鍵 → 新鍵；null 是找不到）。
+ * 別人在 Google 上插入、刪除、搬動了同 ID 的列時「第幾個」會變：有記原文的先找 ID、原文都一樣的；
+ * 找不到時，原本位置的原文還很像（只是被改過）或沒記原文的（舊資料）就照「第幾個」。force：不像也照「第幾個」
+ */
+function alignKeys(items: { key: string; src?: string; force?: boolean }[], fresh: { id: string; src: string }[], keys: string[]): Map<string, string | null> {
+  const at = new Map(keys.map((k, i) => [k, i]));
+  const byText = new Map<string, number[]>();
+  fresh.forEach((n, i) => { const t = n.id + '\u0000' + n.src; const l = byText.get(t); if (l) l.push(i); else byText.set(t, [i]); });
+  const out = new Map<string, string | null>();
+  const used = new Set<number>();
+  const take = (key: string, i: number) => { out.set(key, keys[i]); used.add(i); };
+  for (const x of items) { const i = at.get(x.key); if (x.src !== undefined && i !== undefined && fresh[i].src === x.src) take(x.key, i); }
+  for (const x of items) {
+    if (out.has(x.key) || x.src === undefined) continue;
+    const i = byText.get(x.key.slice(0, x.key.lastIndexOf('\u0000')) + '\u0000' + x.src)?.find((k) => !used.has(k));
+    if (i !== undefined) take(x.key, i);
+  }
+  for (const x of items) {
+    if (out.has(x.key)) continue;
+    const i = at.get(x.key);
+    if (i === undefined) out.set(x.key, x.key);
+    else if (!used.has(i) && (x.src === undefined || x.force || similarity(x.src, fresh[i].src) >= 0.5)) take(x.key, i);
+    else out.set(x.key, null);
+  }
+  return out;
+}
 /** 不再使用的條目記成「ID＋原文＋第幾次出現」：別人插入同 ID、不同原文的列，也不會推動別的條目 */
 const rmKeysOf = (entries: { id: string; src: string }[]) => {
   const seen = new Map<string, number>();
@@ -120,8 +148,8 @@ const rmKeyOf = new Map<string, string>();
  * unsent：還沒寫回 Google 的譯文、備註（寫回失敗、衝突還沒選就關掉）和當時的比較基準；
  * 下次開啟時放回去，跟 Google 現值比對後照一般流程寫回（Google 上也被改過就跳衝突，不直接蓋）
  */
-interface Unsent { tgt?: string; bTgt?: string; bCell?: string; note?: string; comments?: string; bNote?: string; bComments?: string; /** 當時 Google 上的原文：同 ID 有好幾條時，靠它認出是哪一條 */ bSrc?: string }
-type Kept = Pick<Entry, 'mark' | 'keptMark' | 'sugg' | 'ver' | 'skipCheck' | 'skipSugg' | 'lengthStd' | 'pending'> & { unsent?: Unsent };
+interface Unsent { tgt?: string; bTgt?: string; bCell?: string; note?: string; comments?: string; bNote?: string; bComments?: string; bSrc?: string }
+type Kept = Pick<Entry, 'mark' | 'keptMark' | 'sugg' | 'ver' | 'skipCheck' | 'skipSugg' | 'lengthStd' | 'pending'> & { unsent?: Unsent; /** 當時 Google 上的原文（同 ID 有好幾條時才記）：靠它認出是哪一條 */ src?: string };
 async function cacheFile(sid: string) {
   const dir = await join(await appDataDir(), 'cloud', 'cache');
   if (!(await exists(dir))) await mkdir(dir, { recursive: true });
@@ -152,15 +180,15 @@ function saveCacheSoon(doc: FileDoc) {
       const keys0 = keysOf(sh.entries);
       const keys = sh.entries.map((e, i) => base.get(e.uid)?.key ?? keys0[i]);
       const m: Record<string, Kept> = {};
+      const count = countIds(sh.entries.map((e) => ({ id: base.get(e.uid)?.id ?? e.id })));
       sh.entries.forEach((e, i) => {
         const b = base.get(e.uid);
         const unsent: Unsent = {};
         if (b && e.tgt !== b.tgt) Object.assign(unsent, { tgt: e.tgt, bTgt: b.tgt, bCell: b.cell });
         if (b && (e.note !== b.note || commentsToText(e.comments) !== (b.comments ?? ''))) Object.assign(unsent, { note: e.note, comments: commentsToText(e.comments), bNote: b.note, bComments: b.comments ?? '' });
         const hasUnsent = Object.keys(unsent).length > 0;
-        if (hasUnsent) unsent.bSrc = b!.src;
         if (!e.mark && !e.sugg && !e.ver && !e.skipCheck && !e.skipSugg && !e.lengthStd && !e.keptMark && !hasUnsent) return;
-        m[keys[i]] = { mark: e.mark, keptMark: e.keptMark, sugg: e.sugg, ver: e.ver, skipCheck: e.skipCheck, skipSugg: e.skipSugg, lengthStd: e.lengthStd, pending: e.pending, ...(hasUnsent ? { unsent } : {}) };
+        m[keys[i]] = { mark: e.mark, keptMark: e.keptMark, sugg: e.sugg, ver: e.ver, skipCheck: e.skipCheck, skipSugg: e.skipSugg, lengthStd: e.lengthStd, pending: e.pending, ...(hasUnsent ? { unsent } : {}), ...(b && (hasUnsent || count.get(b.id)! > 1) ? { src: b.src } : {}) };
       });
       out[String(sh.gid)] = m;
     });
@@ -402,8 +430,8 @@ async function writeProgress(sid: string) {
 }
 
 /** 每個檔案在資料表裡的分頁（名稱是試算表 ID）：分頁ID、條目ID、第幾個、標記、建議翻譯、修改、譯文、寫入的譯文格、備註藍色起點、更新者、更新時間 */
-const DATA_HEAD = ['分頁ID', '條目ID', '第幾個', '標記', '建議翻譯', '修改', '譯文', '寫入的譯文格', '備註藍色起點', '更新者', '更新時間', '原文更新', '留言'];
-const D = { mark: 3, sugg: 4, ver: 5, tgt: 6, written: 7, blue: 8, upd: 11, comments: 12 } as const;
+const DATA_HEAD = ['分頁ID', '條目ID', '第幾個', '標記', '建議翻譯', '修改', '譯文', '寫入的譯文格', '備註藍色起點', '更新者', '更新時間', '原文更新', '留言', '原文'];
+const D = { mark: 3, sugg: 4, ver: 5, tgt: 6, written: 7, blue: 8, upd: 11, comments: 12, src: 13 } as const;
 
 /** Google 上這條的原文：R15 新檔案還沒套用新原文時，Google 上已經是新原文 */
 const effSrc = (e: Entry) => (e.upd?.cloudNew && e.upd.src !== undefined ? e.upd.src : e.src);
@@ -432,6 +460,59 @@ async function readData(sid: string, force = false): Promise<FileData | undefine
   fileData.set(sid, fd);
   return fd;
 }
+
+/** 資料表的欄位標題：沒有分頁就先建；舊版建的欄位比較少，在右邊補欄位、補標題（舊資料不動） */
+async function ensureData(did: string, sid: string, fd: FileData) {
+  if (fd.exists && (fd.head ?? 0) >= DATA_HEAD.length) return;
+  if (fd.exists) await ensureCols(did, sid, DATA_HEAD.length); else await addTab(did, sid, DATA_HEAD.length);
+  await writeRows(did, sid, [{ row: 0, values: DATA_HEAD }]);
+  fd.exists = true; fd.head = DATA_HEAD.length;
+}
+
+interface DataFix { row: number; n?: string; src?: string }
+/**
+ * 資料表裡一個分頁的資料照原文對到現在的條目：回傳對好的內容，和資料表上要改的地方。
+ * 對不到的（那一列刪掉了）「第幾個」改成 x 開頭，不會跑到別條；同 ID、原文一樣的列回來時會再對上
+ */
+function alignData(fd: FileData, gid: number, fresh: { id: string; src: string }[], keys: string[]): { fd: FileData; fixes: DataFix[] } {
+  const mine = [...fd.rows].filter(([, x]) => x.v[0] === String(gid));
+  if (!mine.length) return { fd, fixes: [] };
+  const keyOf = (v: string[]) => (v[1] ?? '') + '\u0000' + (v[2] ?? '');
+  const to = alignKeys(mine.map(([, x]) => ({ key: keyOf(x.v), src: x.v[D.src] || undefined })), fresh, keys);
+  const at = new Map(keys.map((k, i) => [k, i]));
+  const count = countIds(fresh);
+  const rows = new Map(fd.rows);
+  mine.forEach(([k]) => rows.delete(k));
+  const fixes: DataFix[] = [];
+  for (const [, x] of mine) {
+    const ok = keyOf(x.v);
+    const nk = to.get(ok) ?? (x.v[1] ?? '') + '\u0000x' + x.row;
+    const i = at.get(nk);
+    const fix: DataFix = { row: x.row };
+    if (nk !== ok) fix.n = nk.slice(nk.lastIndexOf('\u0000') + 1);
+    if (i !== undefined && fresh[i].src !== (x.v[D.src] ?? '') && (x.v[D.src] || count.get(fresh[i].id)! > 1)) fix.src = fresh[i].src;
+    let v = x.v;
+    if (fix.n !== undefined || fix.src !== undefined) {
+      fixes.push(fix);
+      v = Array.from({ length: Math.max(v.length, D.src + 1) }, (_, c) => v[c] ?? '');
+      if (fix.n !== undefined) v[2] = fix.n;
+      if (fix.src !== undefined) v[D.src] = fix.src;
+    }
+    rows.set(dataKey(gid, nk), { row: x.row, v });
+  }
+  return { fd: { ...fd, rows }, fixes };
+}
+/** 把對好的「第幾個」、原文寫進資料表（只動這兩格，標記等不動） */
+async function writeFixes(did: string, sid: string, fd: FileData, fixes: DataFix[]) {
+  if (!fixes.length) return;
+  await ensureData(did, sid, fd);
+  await writeCells(did, fixes.flatMap((f) => [
+    ...(f.n !== undefined ? [{ title: sid, row: f.row, col: 2, value: f.n }] : []),
+    ...(f.src !== undefined ? [{ title: sid, row: f.row, col: D.src, value: f.src }] : []),
+  ]));
+}
+/** 讀取後寫不進資料表的檔案（例如只有檢視權限）：這次開啟期間不再試 */
+const fixFailed = new Set<string>();
 
 /** 這條在資料表裡要存的內容（標記、建議翻譯、修改） */
 function dataCore(e: Entry, customs: CustomMark[]) {
@@ -471,7 +552,7 @@ function buildSheet(tab: CloudTab, rows: string[][], prev: Sheet | undefined, ke
   const keys = keysOf(fresh);
   const rmKeys = rmKeysOf(fresh);
   const old = matchOld(fresh, keys, prev);
-  const unsentOf = placeUnsent(fresh, keys, kept);
+  const keptOf = placeKept(fresh, keys, kept);
   const entries = fresh.map((n, i): Entry | null => {
     // 移除的條目：不讀
     if (removed.has(rmKeys[i]) || removed.has(keys[i])) return null;
@@ -529,8 +610,7 @@ function buildSheet(tab: CloudTab, rows: string[][], prev: Sheet | undefined, ke
       const same = (Object.keys(next) as (keyof Entry)[]).every((k) => next[k] === o[k]);
       e = same ? o : next;
     } else {
-      const { unsent: _, ...k } = kept?.[keys[i]] ?? {};
-      const u = unsentOf.get(keys[i]);
+      const { unsent: u, src: _, ...k } = keptOf.get(keys[i]) ?? {};
       e = { ...n, tgt: rTgt, tgt0: rTgt, pending: false, ...k, comments: parsed.threads, noteBase: parsed.base, ...(extraNotes ? { extraNotes } : {}) };
       // 上次沒寫回的譯文、備註：放回去，比較基準用當時的（寫回時 Google 上也被改過就跳衝突）
       if (u?.tgt !== undefined) { e.tgt = u.tgt; keep.tgt = true; }
@@ -599,21 +679,12 @@ function matchOld(fresh: Entry[], keys: string[], prev: Sheet | undefined): (Ent
   return out;
 }
 
-/** 上次沒寫回的內容要放回哪一條：同 ID 的列動過時，放回原文一樣的那一條（回傳「ID 第幾個」→ 沒寫回的內容） */
-function placeUnsent(fresh: Entry[], keys: string[], kept: Record<string, Kept> | undefined): Map<string, Unsent> {
-  const out = new Map<string, Unsent>();
-  const at = new Map(keys.map((k, i) => [k, i]));
-  const moved: [string, Unsent][] = [];
-  for (const [k, v] of Object.entries(kept ?? {})) {
-    if (!v.unsent) continue;
-    const i = at.get(k);
-    if (v.unsent.bSrc === undefined || (i !== undefined && fresh[i].src === v.unsent.bSrc)) out.set(k, v.unsent); else moved.push([k, v.unsent]);
-  }
-  for (const [k, u] of moved) {
-    const id = k.slice(0, k.lastIndexOf('\u0000'));
-    const i = fresh.findIndex((n, j) => n.id === id && n.src === u.bSrc && !out.has(keys[j]));
-    if (i >= 0) out.set(keys[i], u); else if (!out.has(k)) out.set(k, u);
-  }
+/** 這台電腦記的（標記、略過檢查、沒寫回的內容等）是哪一條的：同 ID 的列動過時，跟著原文走 */
+function placeKept(fresh: Entry[], keys: string[], kept: Record<string, Kept> | undefined): Map<string, Kept> {
+  const list = Object.entries(kept ?? {});
+  const to = alignKeys(list.map(([key, v]) => ({ key, src: v.src ?? v.unsent?.bSrc, force: !!v.unsent })), fresh, keys);
+  const out = new Map<string, Kept>();
+  list.forEach(([k, v]) => { const nk = to.get(k); if (nk) out.set(nk, v); });
   return out;
 }
 
@@ -669,7 +740,15 @@ async function loadSheetInner(sid: string, quiet: boolean, retry: boolean): Prom
       useCloud.setState({ shared: shared.map((x) => (x.sid === sid ? fixed : x)) });
     }
     const values = await readTabs(sid, tabs.map((t) => t.title));
-    const fd = await readData(sid, true);
+    let fd = await readData(sid, true);
+    // 同 ID 的列被別人動過：標記、建議翻譯等照原文對回原本那一條
+    const fixes: DataFix[] = [];
+    if (fd?.rows.size) tabs.forEach((t, i) => {
+      const fresh = columnsToEntries(fieldsToColumns(values[i], toFieldMap(t.fields, values[i].length - 1)));
+      const r = alignData(fd!, t.gid, fresh, keysOf(fresh));
+      fd = r.fd;
+      fixes.push(...r.fixes);
+    });
     const rich = await Promise.all(tabs.map((t, i) => (needRich(t, values[i], fd) ? readRich(sid, t.title, t.fields.tgt!.col) : Promise.resolve(undefined))));
     const kept = fileOf(sid) && !fileOf(sid)!.cloud?.stub ? undefined : await readCache(sid);
     // 等正在寫回的做完；讀的途中有寫回（例如改完一條馬上換下一條）的話，這次讀到的是舊值，用了會把剛改的蓋回去，重讀。
@@ -678,6 +757,11 @@ async function loadSheetInner(sid: string, quiet: boolean, retry: boolean): Prom
     if (retry && (flushVer.get(sid) ?? 0) !== v0) return 'again';
     // 重讀了幾次還是一直有寫回（例如連按 Enter 驗證好幾條）：這次讀到的是舊內容，不要拿來用（不然剛寫上去的標記會被蓋回去），等下一次重新讀取
     if ((flushVer.get(sid) ?? 0) !== v0) return true;
+    const did = dataSid();
+    if (did && fd && fixes.length && !fixFailed.has(sid)) {
+      const now = fd;
+      void serial(async () => { try { await writeFixes(did, sid, now, fixes); fileData.delete(sid); } catch { fixFailed.add(sid); } });
+    }
     const cur0 = fileOf(sid);
     const prev = cur0 && !cur0.cloud?.stub ? cur0 : undefined;
     // 用讀完時最新的移除紀錄（讀的途中可能剛移除了條目或頁簽）
@@ -828,7 +912,20 @@ async function flushInner(sid: string, all: boolean): Promise<void> {
         const missing: string[] = [], srcMoved: string[] = [];
         // 留言：資料表現在記的（別人可能同時留了）跟自己的合併
         // 沒選備註欄的檔案：備註、留言只存在資料表，照樣跟別人同時留的合併
-        const fdNow = did ? await readData(sid, true) : undefined;
+        let fdNow = did ? await readData(sid, true) : undefined;
+        // Google 上每一列現在是「哪個 ID 的第幾個」；資料表先照原文對好，標記等才會寫到這一條自己的那一列
+        const nowRows = Array.from({ length: Math.max(ids.length, tgts.length, srcs.length) }, (_, r) => { const v: string[] = []; if (tab.fields.src) v[tab.fields.src.col] = srcs[r] ?? ''; v[tab.fields.id!.col] = ids[r] ?? ''; return Array.from(v, (x) => x ?? ''); });
+        const nowMap = toFieldMap(tab.fields, nowRows.length - 1);
+        const nowEntries = columnsToEntries(fieldsToColumns(nowRows, nowMap));
+        const nowKeys = keysOf(nowEntries);
+        const keyAt = new Map(nowKeys.map((k, i) => [nowMap.src!.rows[i], k]));
+        const idCount = countIds(nowEntries);
+        if (did && fdNow) {
+          const r = alignData(fdNow, sh.gid!, nowEntries, nowKeys);
+          await writeFixes(did, sid, fdNow, r.fixes);
+          fdNow = r.fd;
+        }
+        const dataOf = (key: string) => fdNow?.rows.get(dataKey(sh.gid!, key))?.v;
         const merged: Entry[] = [];
         for (const x of changed) {
           const { e: e0, key, b } = x;
@@ -836,7 +933,7 @@ async function flushInner(sid: string, all: boolean): Promise<void> {
           if (tab.fields.note || did) {
             const row0 = rowFor(e, key, b);
             const rn0 = !tab.fields.note ? '' : typeof row0 === 'number' ? notes[row0] ?? '' : b.note;
-            const dataThreads = textToComments(fdNow?.rows.get(dataKey(sh.gid!, key))?.v[D.comments]);
+            const dataThreads = textToComments(dataOf((typeof row0 === 'number' && keyAt.get(row0)) || key)?.[D.comments]);
             const theirs = tab.fields.note ? parseNote(rn0, dataThreads) : { base: '', threads: dataThreads };
             const comments = mergeComments(textToComments(b.comments), e.comments ?? [], theirs.threads);
             const note = composeNote(theirs.base, comments);
@@ -875,24 +972,24 @@ async function flushInner(sid: string, all: boolean): Promise<void> {
           if (writeNote && !tab.fields.note && rn !== b.note && rn !== e.note) { addConflict({ sid, gid: sh.gid!, uid: e.uid, id: e.id, src: e.src, field: 'note', mine: e.note, theirs: rn }); continue; }
           if (writeCell) cells.push({ gid: sh.gid!, row, col: tab.fields.tgt.col, rich: w.cell });
           if (writeNote) cells.push({ gid: sh.gid!, row, col: tab.fields.note!.col, rich: w.note });
-          done.push({ e, key, w, row });
+          done.push({ e, key: keyAt.get(row) ?? key, w, row });
         }
         const idChanged = done.some(({ e }) => e.id !== base.get(e.uid)!.id);
         const keysBefore = idChanged ? await rowKeys(sid, tab.title, tab.fields) : null;
         await writeRich(sid, cells);
         // 資料表裡這個檔案的分頁：有這條就改那一列，沒有就加在最後（沒有分頁就先建）
-        const dataDone = did ? done.filter(({ e, w }) => w.dataSig !== base.get(e.uid)!.data) : [];
+        const dataDone = did ? done.filter(({ e, key, w }) => w.dataSig !== base.get(e.uid)!.data || (effSrc(e) !== base.get(e.uid)!.src && !!dataOf(key)?.[D.src])) : [];
         if (dataDone.length) {
           const fd = (await readData(sid, true))!;
-          if (!fd.exists) { await addTab(did, sid, DATA_HEAD.length); await writeRows(did, sid, [{ row: 0, values: DATA_HEAD }]); fd.exists = true; fd.head = DATA_HEAD.length; }
-          // 舊版建的分頁欄位比較少：在右邊補欄位、補標題（舊資料不動）
-          else if ((fd.head ?? 0) < DATA_HEAD.length) { await ensureCols(did, sid, DATA_HEAD.length); await writeRows(did, sid, [{ row: 0, values: DATA_HEAD }]); fd.head = DATA_HEAD.length; }
+          await ensureData(did, sid, fd);
           const now = new Date().toISOString();
           const updates: { row: number; values: string[] }[] = [];
           const adds: string[][] = [];
-          for (const { key, w } of dataDone) {
-            const values = [String(sh.gid), ...key.split('\u0000'), ...w.row, who, now, w.upd, w.comments];
+          for (const { e, key, w } of dataDone) {
             const hit = fd.rows.get(dataKey(sh.gid!, key));
+            // 同 ID 有好幾條：記下原文，之後靠它認出是哪一條
+            const src = idCount.get(base.get(e.uid)!.id)! > 1 || sh.entries.some((x) => x.uid !== e.uid && x.id === e.id) || hit?.v[D.src] ? effSrc(e) : '';
+            const values = [String(sh.gid), ...key.split('\u0000'), ...w.row, who, now, w.upd, w.comments, src];
             if (hit) updates.push({ row: hit.row, values }); else adds.push(values);
           }
           await writeRows(did, sid, updates);
@@ -1007,7 +1104,7 @@ function resetCloudFiles() {
   const oldProjects = useCloud.getState().projects.map((x) => x.name);
   // 先清掉清單和暫存，再拿掉檔案（不然會被當成「不小心不見的檔案」補回來）
   loaded.clear(); base.clear(); inflight.clear(); lastSeen.clear(); lastRead.clear();
-  localRemoved.clear(); fileData.clear(); filesRows.clear(); setsDirty.clear(); pendingNew.clear();
+  localRemoved.clear(); fileData.clear(); fixFailed.clear(); filesRows.clear(); setsDirty.clear(); pendingNew.clear();
   setConfig({ sheets: [], hidden: [], last: undefined, lastPos: undefined });
   useCloud.setState({ shared: [], projects: [], conflicts: [], unsynced: false });
   const p = useStore.getState().project;
@@ -1277,7 +1374,7 @@ export function rowOp(kind: 'delete' | 'insert' | 'up' | 'down', rows: number[],
         const preview = list.map((x) => ({ row: x.row, cells: (vals[x.row] ?? []).map((v, c): [string, string] => [head[c]?.trim() || colName(c), v]).filter(([, v]) => v.trim()) }));
         useCloud.setState({ askDelete: { title: tx('cloud.deleteRowsAsk', { n: list.length }), rows: preview, run: async () => {
           try {
-            const keysBefore = await rowKeys(sid, tab.title, tab.fields);
+            const keysBefore = await rowKeys(sid, tab.title, tab.fields, gid);
             await deleteRows(sid, gid, list.map((x) => x.row));
             const gone = list.map((x) => x.row);
             let fields = tab.fields;
@@ -1297,7 +1394,7 @@ export function rowOp(kind: 'delete' | 'insert' | 'up' | 'down', rows: number[],
         const last = sorted[sorted.length - 1];
         const r0 = (rowOf(last) ?? (tab.fields.src?.runs[0][0] ?? 1) - 1) + 1;
         const n = Math.max(1, count);
-        const keysBefore = await rowKeys(sid, tab.title, tab.fields);
+        const keysBefore = await rowKeys(sid, tab.title, tab.fields, gid);
         await insertRowsAt(sid, gid, r0, n);
         remapRows(entries, (y) => (y >= r0 ? y + n : y));
         asInternal(() => useStore.getState().editSheet((es) => ({ entries: insertRows(es, last, n), keys: [] }), at, true));
@@ -1332,7 +1429,7 @@ export function rowOp(kind: 'delete' | 'insert' | 'up' | 'down', rows: number[],
         else { moves.push({ from: a, to: b + 1 }); apply((r) => (r === a ? b : r > a && r <= b ? r - 1 : r)); }
         [pos[i], pos[i + dir]] = [pos[i + dir], pos[i]];
       }
-      const keysBefore = await rowKeys(sid, tab.title, tab.fields);
+      const keysBefore = await rowKeys(sid, tab.title, tab.fields, gid);
       await moveRowsSeq(sid, gid, moves);
       const r = moveRows(entries, sorted, dir);
       r.entries.forEach((e, k) => { const b = base.get(e.uid); if (b && pos[k] !== undefined) base.set(e.uid, { ...b, row: pos[k]! }); });
@@ -1345,13 +1442,21 @@ export function rowOp(kind: 'delete' | 'insert' | 'up' | 'down', rows: number[],
 }
 
 // ---- 整列增刪移動之後，重新對應「ID＋第幾次出現」 ----
-/** Google 上這個分頁每一列（用原文那欄的列）現在的「ID 第幾個」 */
-async function rowKeys(sid: string, title: string, fields: Fields): Promise<Map<number, string>> {
+/** Google 上這個分頁每一列（用原文那欄的列）現在的「ID 第幾個」；fixGid：動列之前先把資料表照原文對好 */
+async function rowKeys(sid: string, title: string, fields: Fields, fixGid?: number): Promise<Map<number, string>> {
   const [vals] = await readTabs(sid, [title]);
   const map = toFieldMap(fields, vals.length - 1);
   if (!map.src) return new Map();
   const fresh = columnsToEntries(fieldsToColumns(vals, map));
-  return new Map(keysOf(fresh).map((k, i) => [map.src!.rows[i], k]));
+  const keys = keysOf(fresh);
+  const did = dataSid();
+  if (did && fixGid !== undefined) {
+    try {
+      const fd = await readData(sid, true);
+      if (fd?.rows.size) { await writeFixes(did, sid, fd, alignData(fd, fixGid, fresh, keys).fixes); fileData.delete(sid); }
+    } catch { /* 對不上不影響動列，下次讀取時再對 */ }
+  }
+  return new Map(keys.map((k, i) => [map.src!.rows[i], k]));
 }
 
 /**
@@ -1529,7 +1634,7 @@ async function deleteRemoved(sid: string, gid: number, gone: Entry[]) {
       base.delete(e.uid);
     }
     if (!rows.length) return;
-    const keysBefore = await rowKeys(sid, tab.title, tab.fields);
+    const keysBefore = await rowKeys(sid, tab.title, tab.fields, gid);
     await deleteRows(sid, gid, rows);
     let fields = tab.fields;
     const doc = fileOf(sid);

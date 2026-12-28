@@ -170,4 +170,106 @@ describe('雲端寫回後重讀', () => {
     a = await boot(null);
     expect(a.ents().map((e) => e.src + ':' + e.tgt)).toEqual(['S0:', 'S1:T1', 'S2:']);
   });
+
+  // 標記、建議翻譯等：同 ID 的列被別人動過，仍跟著原文那一條
+  const three = [['X', '', '第一句原文', 't1', ''], ['X', '', '完全不同的另一段話', 't2', ''], ['X', '', 'third line here', 't3', '']];
+  const marks = (a: any) => a.ents().map((e: any) => e.src.slice(0, 3) + ':' + e.mark + '/' + e.sugg);
+  const dataTab = () => books.get(DID)!.tabs.find((t) => t.title === SID)!;
+  const settle = (a: any) => a.sync.flush(SID, true);
+  it.each([['X'], ['']])('同 ID（%j）的列被插入、刪除、搬動：標記、建議翻譯跟著原文走，重開也一樣', async (id) => {
+    const rows = three.map((r) => [id, ...r.slice(1)]);
+    const cases: [(g: string[][]) => void, string[]][] = [
+      [(g) => g.splice(1, 0, [id, '', 'NEW', '', '']), ['NEW:/', '第一句:/', '完全不:doubt/', 'thi:verified/S']],
+      [(g) => g.splice(1, 1), ['完全不:doubt/', 'thi:verified/S']],
+      [(g) => g.splice(2, 1), ['第一句:/', 'thi:verified/S']],
+      [(g) => g.splice(1, 0, g.splice(3, 1)[0]), ['thi:verified/S', '第一句:/', '完全不:doubt/']],
+    ];
+    for (const reopen of [false, true]) for (const [move, want] of cases) {
+      fsFiles.clear();
+      let a = await boot(rows);
+      a.useStore.setState({ selBy: { '0:0': 0 } });
+      a.patch(a.ents()[1].uid, (x) => ({ ...x, mark: 'doubt' }));
+      a.patch(a.ents()[2].uid, (x) => ({ ...x, mark: 'verified', sugg: 'S' }));
+      await a.sync.flush(SID, true);
+      const cells = a.G().slice(1).map((r) => r[3]);
+      move(a.G());
+      if (reopen) { fsFiles.clear(); a = await boot(null); } else await a.sync.refreshAll(true, SID);
+      expect(marks(a)).toEqual(want);
+      await settle(a);
+      // 譯文欄的建議翻譯標示照樣還原；再讀一次也不變
+      expect(a.ents().find((e) => e.sugg)!.tgt).toBe('t3');
+      expect(cells[2]).toContain('Suggestion');
+      await a.sync.refreshAll(true, SID);
+      expect(marks(a)).toEqual(want);
+    }
+  });
+
+  it('列動過之後直接改標記（還沒重讀）：寫到自己那一條，別條的標記不動', async () => {
+    fsFiles.clear();
+    const a = await boot(three);
+    a.useStore.setState({ selBy: { '0:0': 0 } });
+    a.patch(a.ents()[1].uid, (x) => ({ ...x, mark: 'doubt' }));
+    await a.sync.flush(SID, true);
+    a.G().splice(1, 0, ['X', '', 'NEW', '', '']);
+    a.patch(a.ents()[2].uid, (x) => ({ ...x, mark: 'verified' }));
+    await a.sync.flush(SID, true);
+    await a.sync.refreshAll(true, SID);
+    expect(marks(a)).toEqual(['NEW:/', '第一句:/', '完全不:doubt/', 'thi:verified/']);
+  });
+
+  it('列刪掉後貼回來：標記回到那一條；原文小改的標記還在', async () => {
+    fsFiles.clear();
+    const a = await boot(three);
+    a.useStore.setState({ selBy: { '0:0': 0 } });
+    a.patch(a.ents()[1].uid, (x) => ({ ...x, mark: 'doubt' }));
+    await a.sync.flush(SID, true);
+    const [cut] = a.G().splice(2, 1);
+    await a.sync.refreshAll(true, SID); await settle(a);
+    expect(marks(a)).toEqual(['第一句:/', 'thi:/']);
+    a.G().push(cut);
+    await a.sync.refreshAll(true, SID); await settle(a);
+    expect(marks(a)).toEqual(['第一句:/', 'thi:/', '完全不:doubt/']);
+    a.G()[3][2] = '完全不同的另一段話。';
+    await a.sync.refreshAll(true, SID); await settle(a);
+    a.G().splice(1, 0, ['X', '', 'NEW', '', '']);
+    await a.sync.refreshAll(true, SID);
+    expect(marks(a)).toEqual(['NEW:/', '第一句:/', 'thi:/', '完全不:doubt/']);
+  });
+
+  it('在 Verso 裡把同 ID 的一條原文整句換掉：標記還在', async () => {
+    fsFiles.clear();
+    const a = await boot(three);
+    a.useStore.setState({ selBy: { '0:0': 0 } });
+    a.patch(a.ents()[1].uid, (x) => ({ ...x, mark: 'doubt' }));
+    await a.sync.flush(SID, true);
+    a.patch(a.ents()[1].uid, (x) => ({ ...x, src: 'ZZZZ' }));
+    await a.sync.flush(SID, true);
+    await a.sync.refreshAll(true, SID);
+    expect(marks(a)).toEqual(['第一句:/', 'ZZZ:doubt/', 'thi:/']);
+  });
+
+  it('舊版的資料表沒有原文欄：讀取後補上，其他內容不動；ID 不重複的不補', async () => {
+    fsFiles.clear();
+    await boot([...three, ['Y', '', 'SY', '', '']]);
+    const old = ['分頁ID', '條目ID', '第幾個', '標記', '建議翻譯', '修改', '譯文', '寫入的譯文格', '備註藍色起點', '更新者', '更新時間', '原文更新', '留言'];
+    const row = (id: string, n: string) => ['1', id, n, 'doubt', '', '', '', '', '', 'other@x', 'T', '', ''];
+    books.get(DID)!.tabs.push({ gid: 50, title: SID, cols: 13, rows: [[...old], row('X', '1'), row('Y', '0')] });
+    fsFiles.clear();
+    const a = await boot(null);
+    await settle(a);
+    expect(dataTab().rows).toEqual([[...old, '原文'], [...row('X', '1'), '完全不同的另一段話'], row('Y', '0')]);
+    a.G().splice(1, 0, ['X', '', 'NEW', '', '']);
+    await a.sync.refreshAll(true, SID);
+    expect(marks(a)).toEqual(['NEW:/', '第一句:/', '完全不:doubt/', 'thi:/', 'SY:doubt/']);
+  });
+
+  it('略過檢查（只存在這台電腦）：關掉期間同 ID 的列動過，重開後還在原本那一條', async () => {
+    fsFiles.clear();
+    let a = await boot(three);
+    a.patch(a.ents()[1].uid, (x) => ({ ...x, skipCheck: true }));
+    await a.sync.saveCachesNow();
+    a.G().splice(1, 0, ['X', '', 'NEW', '', '']);
+    a = await boot(null);
+    expect(a.ents().map((e) => e.skipCheck)).toEqual([false, false, true, false]);
+  });
 });

@@ -1,5 +1,5 @@
 // fake google sheets
-export interface Tab { gid: number; title: string; rows: string[][] }
+export interface Tab { gid: number; title: string; rows: string[][]; /** 有設就限制欄數（寫到外面會失敗，跟 Google 一樣） */ cols?: number }
 export interface Book { title: string; tabs: Tab[] }
 export const books: Map<string, Book> = ((globalThis as any).__books ??= new Map());
 export const log: string[] = [];
@@ -10,7 +10,7 @@ export const mk = (sid: string, tabs: Record<string, string[][]>) => {
 const colIdx = (s: string) => { let n = 0; for (const c of s) n = n * 26 + c.charCodeAt(0) - 64; return n - 1; };
 const unq = (s: string) => s.replace(/^'|'$/g, '').replace(/''/g, "'");
 const tabOf = (b: Book, t: string) => { const x = b.tabs.find((y) => y.title === t); if (!x) throw new Error('400: Unable to parse range: ' + t); return x; };
-const set = (t: Tab, r: number, c: number, v: string) => { while (t.rows.length <= r) t.rows.push([]); const row = t.rows[r]; while (row.length <= c) row.push(''); row[c] = v; };
+const set = (t: Tab, r: number, c: number, v: string) => { if (t.cols !== undefined && c >= t.cols) throw new Error('400: exceeds grid limits'); while (t.rows.length <= r) t.rows.push([]); const row = t.rows[r]; while (row.length <= c) row.push(''); row[c] = v; };
 export const errors: { n: number } = { n: 0 };
 export function invoke(cmd: string, a: { method: string; path: string; body: any }): any {
   if (cmd !== 'cloud_api') throw new Error('cmd ' + cmd);
@@ -24,6 +24,7 @@ export function invoke(cmd: string, a: { method: string; path: string; body: any
   if ((globalThis as any).__fail && a.method === 'POST') throw new Error('error sending request');
   log.push(a.method + ' ' + rest.slice(0, 60));
   if (a.method === 'GET' && rest.startsWith('?fields=properties.title')) return { properties: { title: b.title }, sheets: b.tabs.map((t, i) => ({ properties: { sheetId: t.gid, title: t.title, index: i } })) };
+  if (a.method === 'GET' && rest.startsWith('?fields=sheets.properties(sheetId,title,gridProperties)')) return { sheets: b.tabs.map((t) => ({ properties: { sheetId: t.gid, title: t.title, gridProperties: { rowCount: t.rows.length, columnCount: t.cols ?? 100 } } })) };
   if (a.method === 'GET' && rest.startsWith('/values:batchGet')) {
     const q = new URLSearchParams(rest.split('?')[1]);
     const cols = q.get('majorDimension') === 'COLUMNS';
@@ -50,6 +51,7 @@ export function invoke(cmd: string, a: { method: string; path: string; body: any
       else if (r.insertDimension) { const g = r.insertDimension.range; const tab = b.tabs.find((t) => t.gid === g.sheetId)!; for (let i = 0; i < g.endIndex - g.startIndex; i++) tab.rows.splice(g.startIndex, 0, []); replies.push({}); }
       else if (r.deleteDimension) { const g = r.deleteDimension.range; const tab = b.tabs.find((t) => t.gid === g.sheetId)!; tab.rows.splice(g.startIndex, g.endIndex - g.startIndex); replies.push({}); }
       else if (r.moveDimension) { const m = r.moveDimension; const tab = b.tabs.find((t) => t.gid === m.source.sheetId)!; const [row] = tab.rows.splice(m.source.startIndex, 1); const dest = m.destinationIndex > m.source.startIndex ? m.destinationIndex - 1 : m.destinationIndex; tab.rows.splice(dest, 0, row); replies.push({}); }
+      else if (r.appendDimension) { const tab = b.tabs.find((t) => t.gid === r.appendDimension.sheetId)!; tab.cols = (tab.cols ?? 100) + r.appendDimension.length; replies.push({}); }
       else if (r.addSheet) { const gid = nextGid++; b.tabs.push({ gid, title: r.addSheet.properties.title, rows: [] }); replies.push({ addSheet: { properties: { sheetId: gid } } }); }
       else throw new Error('unsupported ' + JSON.stringify(r).slice(0, 80));
     }
