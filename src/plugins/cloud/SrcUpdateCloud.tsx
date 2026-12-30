@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import { fz } from '../../model/fonts';
-import { checkColumns, emptyColumns, pasteColumns, type ColKey, type Columns } from '../../model/paste';
+import { COLS, checkColumns, emptyColumns, pasteColumns, type ColKey, type Columns } from '../../model/paste';
 import { emptyFields, fieldsToColumns, type FieldMap } from '../../model/importSel';
 import { applyUpdate, autoAlign, rowInfos, seedCandidates, sequentialRows, summarize, type AlignRow, type NewRow } from '../../model/srcUpdate';
 import { AlignCancelled, autoAlignAsync, cancelAlign } from '../../model/alignAsync';
@@ -43,6 +43,8 @@ export function SrcUpdateCloud({ sid, start }: { sid: string; start: number }) {
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<{ key: string; sel: BoxSel } | null>(null);
   const [aligns, setAligns] = useState<Record<number, Align>>({});
+  // 欄位按鈕的順序（跟設定 Google 表一樣可以拖動）：這次的每個頁簽共用，下次打開回到預設
+  const [order, setOrder] = useState<string[]>(() => COLS.map((c) => c.key as string));
   const run = useRef(0);
   useEffect(() => () => { run.current++; cancelAlign(); }, []);
   // 連結裡列數很多的頁簽：後面的格式在背景一段一段補讀（預覽才看得到後面的顏色，照顏色篩選也才準）
@@ -244,7 +246,7 @@ export function SrcUpdateCloud({ sid, start }: { sid: string; start: number }) {
                       onChange={(v) => setDraft({ kind: 'link', gid: v === '' ? undefined : Number(v), fields: emptyFields() })} />}
               </div>
               <div style={{ fontSize: fz(12), color: 'var(--mute)' }}>{mode === 'r15' ? tx('cloud.r15PickHint') : tx('cloud.updPickHint')}</div>
-              {draft && <Preview key={draft.id + ':' + cur} sheet={draft} filterable onFields={(fields) => setDraft({ kind: 'link', fields })} />}
+              {draft && <Preview key={draft.id + ':' + cur} sheet={draft} filterable order={order} onOrder={setOrder} onFields={(fields) => setDraft({ kind: 'link', fields })} />}
             </>
           )}
         </div>
