@@ -130,7 +130,7 @@ export interface SaveError { target: string; reason: string }
 
 /** 「更改專案」的對象 */
 export type FilingDialog = { kind: 'file'; fids: string[] } | { kind: 'cat'; id: string } | { kind: 'project'; name: string } | { kind: 'newCat'; project: string; fids?: string[] } | { kind: 'newProject' } | { kind: 'edit'; fid: string };
-export type MoveTarget = { kind: 'file'; index: number } | { kind: 'dict'; project: string; name: string };
+export type MoveTarget = { project: string; name: string };
 
 export interface TermDraft {
   id: string | null;
@@ -2261,8 +2261,7 @@ export const useStore = create<Store>((set, get) => {
     moveDict(project, name, to) {
       const p = get().project;
       if (!p || project === to) return;
-      // 雲端字典是專案字典檔裡的一個頁簽，不能搬到別的專案
-      if (p.dicts.find((d) => d.project === project && d.name === name)?.cloud) { showToast(tx('dict.cloudNoMove'), { warn: true }); return; }
+      // 雲端字典：在新專案的字典檔建新頁簽（呼叫前先確認新專案有字典檔、內容讀進來了，見 filingOps 的 moveDictTo）
       const n = uniqueName(name, p.dicts.filter((d) => d.project === to).map((d) => d.name));
       // 搬到別的專案還是同一本字典：ID 不變
       const did = p.dicts.find((d) => d.project === project && d.name === name)?.did;

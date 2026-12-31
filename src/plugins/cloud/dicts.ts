@@ -73,7 +73,7 @@ export function removeDicts(which: (d: DictInfo) => boolean = (d) => !!d.cloud) 
 
 const loading = new Set<string>();
 /** 讀好幾本雲端字典的內容：同一個字典檔的合成一個請求（省 Google 的每分鐘額度） */
-async function loadDicts(ds: DictInfo[]) {
+export async function loadDicts(ds: DictInfo[]) {
   const todo = ds.filter((d) => !loading.has(kOf(d.cloud!.sid, d.cloud!.gid)));
   todo.forEach((d) => loading.add(kOf(d.cloud!.sid, d.cloud!.gid)));
   const bySid = new Map<string, DictInfo[]>();
@@ -134,6 +134,8 @@ function pending(d: DictInfo): boolean {
 }
 
 // ---- 寫回 ----
+/** 有新頁簽的內容還沒確定寫好：先不刪舊頁簽 */
+let hold = false;
 let chain: Promise<unknown> = Promise.resolve();
 const serial = (fn: () => Promise<void>) => { const r = chain.then(fn, fn); chain = r.catch(() => undefined); return r; };
 
@@ -142,9 +144,12 @@ export function flushDicts(): Promise<void> {
   return serial(async () => {
     const p0 = useStore.getState().project;
     if (!p0) return;
+    // 有新頁簽（可能是從別的專案搬來的）：全部寫好了才刪舊頁簽
+    let bad = false;
     // 新字典：在字典檔裡建一個新頁簽
     for (const d of p0.dicts.filter((x) => x.cloud && x.cloud.gid < 0)) {
       try {
+        hold = true;
         const gid = await addTab(d.cloud!.sid, d.name, DICT_HEAD.length);
         await writeRows(d.cloud!.sid, d.name, [{ row: 0, values: DICT_HEAD }]);
         known.set(kOf(d.cloud!.sid, gid), { sid: d.cloud!.sid, gid, title: d.name, terms: new Map() });
@@ -152,16 +157,17 @@ export function flushDicts(): Promise<void> {
         useStore.setState({ project: { ...p, dicts: p.dicts.map((x) => (x.project === d.project && x.name === d.name && x.cloud?.gid === -1 ? { ...x, cloud: { sid: d.cloud!.sid, gid } } : x)) } });
         // 建好分頁後字典的 ID 變了：設定裡先記的跟著換
         if (d.did) remapDictId(d.did, `${gid}@${d.cloud!.sid}`, true);
-      } catch (e) { showToast(tx('cloud.writeFailed', { name: d.name, reason: errText(e) }), { warn: true }); }
+      } catch (e) { bad = true; showToast(tx('cloud.writeFailed', { name: d.name, reason: errText(e) }), { warn: true }); }
     }
     const p = useStore.getState().project!;
     // 刪掉的字典：刪掉頁簽
     const live = new Set(p.dicts.filter((d) => d.cloud).map((d) => kOf(d.cloud!.sid, d.cloud!.gid)));
     const files = new Set(Object.values(useStore.getState().cloudDictFile));
-    for (const [k, kn] of [...known]) {
+    const removeGone = async () => { for (const [k, kn] of [...known]) {
       if (live.has(k) || !files.has(kn.sid)) continue;
       try { await deleteTab(kn.sid, kn.gid); known.delete(k); } catch (e) { showToast(tx('cloud.writeFailed', { name: kn.title, reason: errText(e) }), { warn: true }); known.delete(k); }
-    }
+    } };
+    if (!hold) await removeGone();
     for (const d of p.dicts.filter((x) => x.cloud && x.cloud.gid >= 0)) {
       const kn = known.get(kOf(d.cloud!.sid, d.cloud!.gid));
       if (!kn) continue;
@@ -199,8 +205,9 @@ export function flushDicts(): Promise<void> {
         await deleteRows(sid, gid, dels);
         if (appends.length) await appendRows(sid, d.name, appends);
         kn.terms = new Map(mine.map((g) => [g.id, { term: g.term, en: g.en, note: g.note }]));
-      } catch (e) { showToast(tx('cloud.writeFailed', { name: d.name, reason: errText(e) }), { warn: true }); }
+      } catch (e) { bad = true; showToast(tx('cloud.writeFailed', { name: d.name, reason: errText(e) }), { warn: true }); }
     }
+    if (hold && !bad) { await removeGone(); hold = false; }
   });
 }
 

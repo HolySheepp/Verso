@@ -25,6 +25,8 @@ export const cloudOps: {
   resetup?: (fid: string) => void;
   /** 不再使用（全團隊） */
   retire?: (fids: string[]) => Promise<void>;
+  /** 讀進一本還沒讀的雲端字典 */
+  loadDict?: (d: import('../model/types').DictInfo) => Promise<void>;
   dictUrl?: (project: string) => string;
   addProject?: (name: string) => Promise<void>;
   setProject?: (name: string, patch: { dictUrl?: string; std?: import('../model/length').StdValue | null }) => Promise<void>;

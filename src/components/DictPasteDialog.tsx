@@ -1,5 +1,7 @@
 import { tx } from '../i18n';
 import { useEffect, useState } from 'react';
+import { enableOnlyIn, scopeCats } from '../state/filingOps';
+import { ScopePick } from './DictSettings';
 import { currentProjectOf, termTarget, useStore } from '../state/store';
 import { DictPicker, NEW, ProjectPicker, firstDict, nameError, picked } from './Pickers';
 import { PasteBox, PasteGrid, type BoxSel } from './PasteBox';
@@ -19,6 +21,8 @@ export function DictPasteDialog() {
   const [newProj, setNewProj] = useState('');
   const [target, setTarget] = useState(NEW);
   const [newName, setNewName] = useState('');
+  // 新字典在哪裡啟用：空的是整個專案，不然是分類
+  const [scope, setScope] = useState('');
   // 原文、譯文兩欄的內容可以復原
   const cols = useUndoable<{ src: Col | null; tgt: Col | null; note: Col | null }>({ src: null, tgt: null, note: null });
   const { src, tgt, note } = cols.value;
@@ -35,7 +39,7 @@ export function DictPasteDialog() {
       const st = useStore.getState();
       const t = termTarget(st);
       const p = t.dict ? t.proj : currentProjectOf(st);
-      setProjSel(p); setNewProj(''); setTarget(t.dict && t.proj === p ? t.dict : firstDict(p)); setNewName('');
+      setProjSel(p); setNewProj(''); setScope(''); setTarget(t.dict && t.proj === p ? t.dict : firstDict(p)); setNewName('');
       // 從條目欄右鍵加進字典：原文、譯文先填好
       const init = st.dictPasteInit;
       cols.reset(init ? { src: { rows: init.src, extra: 0 }, tgt: { rows: init.tgt, extra: 0 }, note: null } : { src: null, tgt: null, note: null }); setSelRow(null); }
@@ -64,7 +68,7 @@ export function DictPasteDialog() {
 
   const projName = picked(projSel, newProj);
   const dictName = picked(target, newName);
-  const pickProject = (v: string) => { setProjSel(v); setTarget(v === NEW ? NEW : firstDict(v)); };
+  const pickProject = (v: string) => { setProjSel(v); setScope(''); setTarget(v === NEW ? NEW : firstDict(v)); };
   const sn = src?.rows.length ?? 0;
   let error = nameError('project', projSel, newProj, projects)
     || nameError('dict', target, newName, dicts.filter((d) => d.project === projName).map((d) => d.name));
@@ -101,6 +105,10 @@ export function DictPasteDialog() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <label htmlFor="verso-dict-target" style={{ width: 28, fontSize: fz(12), color: 'var(--text2)', flexShrink: 0 }}>{tx('dictpaste.005')}</label>
             <DictPicker id="verso-dict-target" focus={projSel !== NEW} project={projName} sel={target} newName={newName} onSel={setTarget} onNewName={setNewName} width={180} />
+            {target === NEW && projSel !== NEW && scopeCats(projName).length > 0 && <>
+              <label htmlFor="verso-dict-scope" style={{ fontSize: fz(12), color: 'var(--text2)', flexShrink: 0 }}>{tx('dict.enableIn')}</label>
+              <ScopePick id="verso-dict-scope" project={projName} value={scope} onChange={setScope} width={170} />
+            </>}
             <span style={{ flexGrow: 1 }} />
             <SkipInsertButton />
           </div>
@@ -121,7 +129,7 @@ export function DictPasteDialog() {
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn btn-ghost" onClick={() => set({ dictPasteOpen: false, dictPasteInit: null })}
               style={{ height: 36, padding: '0 16px', background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 8, fontSize: fz(13) }}>{tx('dictpaste.009')}</button>
-            <button type="button" className="btn btn-primary" disabled={!canSave} onClick={() => addTerms(projName, dictName, pairs)}
+            <button type="button" className="btn btn-primary" disabled={!canSave} onClick={() => { addTerms(projName, dictName, pairs); if (target === NEW && scope) enableOnlyIn(scope, projName, dictName); }}
               style={{ height: 36, padding: '0 18px', background: 'var(--primary)', border: 0, borderRadius: 8, color: '#ffffff', fontSize: fz(13), fontWeight: 600 }}>{tx('dictpaste.010')}</button>
           </div>
         </div>

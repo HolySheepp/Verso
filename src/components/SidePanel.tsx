@@ -236,7 +236,7 @@ function DictTab() {
       {matches.length === 0 && <div className="empty" style={{ padding: '32px 12px' }}>{tx('side.023')}</div>}
       {dictMenu && (
         <ContextMenu x={dictMenu.x} y={dictMenu.y} label={tx('side.024', { name: dictMenu.d.name })} items={[{ key: 'move', label: tx('side.025') }]}
-          onPick={() => { set({ moveTarget: { kind: 'dict', project: dictMenu.d.project, name: dictMenu.d.name } }); setDictMenu(null); }}
+          onPick={() => { set({ moveTarget: { project: dictMenu.d.project, name: dictMenu.d.name } }); setDictMenu(null); }}
           onClose={() => setDictMenu(null)} />
       )}
     </div>

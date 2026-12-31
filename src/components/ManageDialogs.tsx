@@ -1,13 +1,15 @@
 import { tx } from '../i18n';
-import { askFileMove } from './TmMoveAsk';
+import { moveDictTo } from '../state/filingOps';
+import { cloudOps } from '../plugins/hooks';
+import { DictSettings, NewDict } from './DictSettings';
 import { FadeLabel } from './FilterPanel';
 import { useScrollTabs } from './ScrollTabs';
 import { NO_SPEAKER, defaultSheetName, fitsCell, freeSheetName, tooLongMsg } from '../model/names';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { aiAllows, showToast, useStore, type MoveTarget } from '../state/store';
 import { entryFits } from '../model/cellLimit';
 import { requestAutosave, saveNow } from '../state/saver';
-import { SHARED, type Entry, type FileDoc, type Sheet } from '../model/types';
+import { type Entry, type FileDoc, type Sheet } from '../model/types';
 import { COLS, COLS_GRID, alignGrow, appendNote, checkColumns, deleteRowsAll, fitsRows, insertRowAll, newUid, pasteColumns, setRowAll, type Col, type Columns } from '../model/paste';
 import { fz } from '../model/fonts';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -19,7 +21,7 @@ import { sheetNameError } from '../model/names';
 import { NEW, ProjectPicker, nameError, picked } from './Pickers';
 import { focusOnMount } from './windowDrag';
 import { handleUndoKeys, useUndoable } from './useUndo';
-import { IconChevD, IconFolder, IconBook, IconPenEdit, IconPlus, IconTrash, IconWinClose } from './icons';
+import { IconChevD, IconFolder, IconGear, IconBook, IconPenEdit, IconPlus, IconTrash, IconWinClose } from './icons';
 
 const closeBtn: React.CSSProperties = {
   width: 34, height: 34, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 0, borderRadius: 8, color: 'var(--text2)',
@@ -52,13 +54,14 @@ function Header({ id, title, onClose, extra }: { id: string; title: string; onCl
 }
 
 /** 樹狀清單的一列：左邊縮排、圖示、名稱，右邊滑過才出現的操作鈕 */
-function TreeRow({ depth, icon, label, extra, selected, open, onToggle, onClick, onMenu, actions, rename, onRename }: {
+function TreeRow({ depth, icon, label, extra, selected, open, onToggle, onClick, onMenu, actions, rename, onRename, onDrag }: {
   depth: number; icon?: React.ReactNode; label: string; extra?: string; selected?: boolean;
   open?: boolean; onToggle?(): void; onClick?(): void; onMenu?(ev: React.MouseEvent): void; actions?: React.ReactNode;
   /** 正在改名時顯示輸入框 */
   rename?: { error(name: string): string; onDone(name: string | null): void };
   /** 雙擊名稱改名 */
   onRename?(): void;
+  onDrag?(ev: React.PointerEvent): void;
 }) {
   if (rename) {
     return (
@@ -69,7 +72,7 @@ function TreeRow({ depth, icon, label, extra, selected, open, onToggle, onClick,
     );
   }
   return (
-    <div className="tree-row dd" onContextMenu={onMenu ? (ev) => { ev.preventDefault(); onMenu(ev); } : undefined}
+    <div className="tree-row dd" onPointerDown={onDrag} onContextMenu={onMenu ? (ev) => { ev.preventDefault(); onMenu(ev); } : undefined}
       style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 32, padding: `0 6px 0 ${6 + depth * 28}px`, borderRadius: 6, background: selected ? 'var(--sel)' : 'transparent' }}>
       {onToggle
         ? <button type="button" className="ib" aria-expanded={open} aria-label={(open ? tx('manage.003') : tx('manage.004')) + label} onClick={onToggle} style={{ ...actBtn, width: 20, height: 20 }}>
@@ -110,7 +113,7 @@ function NameInput({ initial = '', placeholder, error, onDone }: { initial?: str
 
 // ---- 更改專案 ----
 
-/** 把檔案或字典移到別的專案 */
+/** 把字典移到別的專案 */
 export function MoveProjectDialog() {
   const target = useStore((s) => s.moveTarget);
   return target ? <MoveForm target={target} /> : null;
@@ -118,9 +121,8 @@ export function MoveProjectDialog() {
 
 function MoveForm({ target }: { target: MoveTarget }) {
   const project = useStore((s) => s.project)!;
-  const { set, moveFile, moveDict } = useStore.getState();
-  const from = target.kind === 'file' ? project.files[target.index]?.project ?? SHARED : target.project;
-  const name = target.kind === 'file' ? project.files[target.index]?.name ?? '' : target.name;
+  const { set } = useStore.getState();
+  const from = target.project, name = target.name;
   const [sel, setSel] = useState(from);
   const [newName, setNewName] = useState('');
   const to = picked(sel, newName);
@@ -128,11 +130,8 @@ function MoveForm({ target }: { target: MoveTarget }) {
   const close = () => set({ moveTarget: null });
   const ok = () => {
     if (!to || err) return;
-    if (to === from) { close(); return; }
-    if (target.kind === 'dict') { moveDict(target.project, target.name, to); commit(); close(); return; }
-    // 檔案：先問這個檔案的翻譯記憶要怎麼處理（取消就不搬）
     close();
-    askFileMove(project.files[target.index]?.fid, from, to, () => { moveFile(target.index, to); commit(); });
+    if (to !== from) void moveDictTo(from, name, to).then(commit);
   };
   return (
     <div className="scrim" style={{ zIndex: 55 }}>
@@ -366,7 +365,7 @@ const EDIT_LABELS: Record<keyof EditCols, string> = { get term() { return tx('ma
 
 function ManageDicts() {
   const project = useStore((s) => s.project)!;
-  const { set, addDict, setDictTerms } = useStore.getState();
+  const { set, setDictTerms } = useStore.getState();
   const [closed, setClosed] = useState<string[]>([]);
   const [adding, setAdding] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -374,6 +373,9 @@ function ManageDicts() {
   const [cur, setCur] = useState<{ project: string; name: string } | null>(null);
   const [askLeave, setAskLeave] = useState<(() => void) | null>(null);
   const [renaming, setRenaming] = useState<{ project: string; name: string } | null>(null);
+  const [gear, setGear] = useState<{ project: string; name: string } | null>(null);
+  const [drag, setDrag] = useState<{ x: number; y: number; name: string; to: string } | null>(null);
+  const dragged = useRef(false);
   const { renameDict } = useStore.getState();
   const cols = useUndoable<EditCols>({ term: null, en: null, note: null });
   const [selRow, setSelRow] = useState<{ key: string; sel: BoxSel } | null>(null);
@@ -381,7 +383,7 @@ function ManageDicts() {
 
   // 目前字典的詞條轉成三欄
   const load = (c: { project: string; name: string } | null) => {
-    const terms = c ? project.glossary.filter((g) => g.proj === c.project && g.dict === c.name) : [];
+    const terms = c ? useStore.getState().project!.glossary.filter((g) => g.proj === c.project && g.dict === c.name) : [];
     const col = (f: (t: (typeof terms)[number]) => string): Col | null => (terms.length ? { rows: terms.map(f), extra: 0 } : null);
     return { term: col((t) => t.term), en: col((t) => t.en), note: col((t) => t.note) };
   };
@@ -396,10 +398,53 @@ function ManageDicts() {
 
   const guard = (fn: () => void) => { if (dirty) setAskLeave(() => fn); else fn(); };
   const open = (c: { project: string; name: string }) => guard(() => {
-    const v = load(c);
-    setCur(c); setBase(v); cols.reset(v); setSelRow(null);
+    const show = () => { const v = load(c); setCur(c); setBase(v); cols.reset(v); setSelRow(null); };
+    // 沒啟用的雲端字典還沒讀內容：讀完才打開，免得看起來是空的
+    const d = useStore.getState().project!.dicts.find((x) => x.project === c.project && x.name === c.name);
+    if (d?.cloud && d.unloaded && d.cloud.gid >= 0) { void cloudOps.loadDict?.(d).then(() => { if (!useStore.getState().project!.dicts.find((x) => x.project === c.project && x.name === c.name)?.unloaded) show(); }); return; }
+    show();
   });
+  // 搬到別的專案：正在編輯的那本跟著換過去
+  const move = (from: { project: string; name: string }, to: string) => guard(() => {
+    void moveDictTo(from.project, from.name, to).then((name) => {
+      if (name === null) return;
+      commit();
+      setGear((g) => (g ? { project: to, name } : g));
+      if (cur?.project === from.project && cur.name === from.name) { const c = { project: to, name }; const v = load(c); setCur(c); setBase(v); cols.reset(v); }
+      setClosed((l) => l.filter((x) => x !== to));
+      showToast(tx('filing.movedToast', { name, to }));
+    });
+  });
+  const rename = (from: { project: string; name: string }, n: string) => {
+    renameDict(from.project, from.name, n);
+    // 正在編輯的字典改名後繼續編輯，未存的修改保留
+    if (cur?.project === from.project && cur.name === from.name) setCur({ project: from.project, name: n });
+    commit();
+  };
+  // 拖動字典到別的專案
+  const onDrag = (ev: React.PointerEvent, d: { project: string; name: string }) => {
+    if (ev.button !== 0) return;
+    const x0 = ev.clientX, y0 = ev.clientY;
+    let on = false, to = '';
+    const mv = (e: PointerEvent) => {
+      if (!on && Math.hypot(e.clientX - x0, e.clientY - y0) < 6) return;
+      on = true;
+      to = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-proj]')?.dataset.proj ?? '';
+      if (to === d.project) to = '';
+      setDrag({ x: e.clientX, y: e.clientY, name: d.name, to });
+    };
+    const end = (ok: boolean) => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', no); window.removeEventListener('keydown', key, true);
+      if (on) { dragged.current = true; setTimeout(() => { dragged.current = false; }, 0); }
+      setDrag(null);
+      if (ok && on && to) move(d, to);
+    };
+    const up = () => end(true), no = () => end(false);
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && on) { e.preventDefault(); e.stopPropagation(); end(false); } };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', no); window.addEventListener('keydown', key, true);
+  };
   const close = () => guard(() => set({ manageDictsOpen: false }));
+  const gearDict = gear && project.dicts.find((d) => d.project === gear.project && d.name === gear.name);
 
   const { term, en, note } = cols.value;
   const n = term?.rows.length ?? 0;
@@ -466,24 +511,20 @@ function ManageDicts() {
         <Header id="verso-md-title" title={tx('manage.050')} onClose={close} extra={<DictGear />} />
         <div style={{ flexGrow: 1, minHeight: 0, display: 'flex' }}>
           <div style={{ width: 280, flexShrink: 0, display: 'flex', flexDirection: 'column', borderRight: '1px solid var(--line)' }}>
-            <div style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', padding: '10px 10px 14px' }}>
+            <div onClickCapture={(ev) => { if (dragged.current) { ev.stopPropagation(); ev.preventDefault(); } }} style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', padding: '10px 10px 14px', userSelect: 'none' }}>
               {project.projects.map((p) => {
                 const isOpen = !closed.includes(p);
                 const dicts = project.dicts.filter((d) => d.project === p);
                 return (
-                  <div key={p}>
+                  <div key={p} data-proj={p} style={{ borderRadius: 8, ...(drag?.to === p ? { background: 'var(--acc-soft2)', boxShadow: 'inset 0 0 0 1px var(--accent)' } : {}) }}>
                     <TreeRow depth={0} label={p} open={isOpen} onToggle={() => toggle(p)} icon={<IconFolder size={14} stroke="var(--mute)" />}
                       actions={<button type="button" className="ib" title={tx('manage.051')} aria-label={tx('manage.052', { p })} style={actBtn}
                         onClick={() => { setAdding(p); setClosed(closed.filter((x) => x !== p)); }}><IconPlus size={13} sw={2.2} /></button>} />
                     {isOpen && <>
-                      {adding === p && <div style={{ paddingLeft: 26 }}>
-                        <NameInput placeholder={tx('manage.053')} error={(v) => nameError('dict', NEW, v, dicts.map((d) => d.name))}
-                          onDone={(name) => { setAdding(null); if (name) { addDict(p, name); commit(); open({ project: p, name }); } }} />
-                      </div>}
                       {dicts.map((d) => {
                         const count = project.glossary.filter((g) => g.proj === p && g.dict === d.name).length;
                         return (
-                          <TreeRow key={d.name} depth={1} label={d.name} extra={useStore.getState().cloudMode ? `${count} · ${d.cloud ? tx('dict.cloud') : tx('dict.local')}` : String(count)} icon={<IconBook size={13} stroke="var(--mute)" />}
+                          <TreeRow key={d.name} depth={1} label={d.name} extra={useStore.getState().cloudMode ? `${d.cloud && d.unloaded ? '—' : count} · ${d.cloud ? tx('dict.cloud') : tx('dict.local')}` : String(count)} icon={<IconBook size={13} stroke="var(--mute)" />}
                             selected={cur?.project === p && cur.name === d.name} onClick={() => open({ project: p, name: d.name })}
                             onRename={() => setRenaming({ project: p, name: d.name })}
                             rename={renaming?.project === p && renaming.name === d.name ? {
@@ -491,18 +532,16 @@ function ManageDicts() {
                               onDone: (n) => {
                                 setRenaming(null);
                                 if (!n || n === d.name) return;
-                                renameDict(p, d.name, n);
-                                // 正在編輯的字典改名後繼續編輯，未存的修改保留
-                                if (cur?.project === p && cur.name === d.name) setCur({ project: p, name: n });
-                                commit();
+                                rename({ project: p, name: d.name }, n);
                               },
                             } : undefined}
                             onMenu={(ev) => setMenu({ x: ev.clientX, y: ev.clientY, project: p, name: d.name })}
+                            onDrag={(ev) => onDrag(ev, { project: p, name: d.name })}
                             actions={<>
                               <button type="button" className="ib" title={tx('manage.021')} aria-label={tx('manage.021')} style={actBtn}
                                 onClick={() => setRenaming({ project: p, name: d.name })}><IconPenEdit size={13} sw={2.2} /></button>
-                              <button type="button" className="ib" title={tx('manage.022')} aria-label={tx('manage.022')} style={actBtn}
-                                onClick={() => guard(() => set({ moveTarget: { kind: 'dict', project: p, name: d.name } }))}><IconFolder size={13} /></button>
+                              <button type="button" className="ib" title={tx('dict.settings')} aria-label={tx('dict.settings')} style={actBtn}
+                                onClick={() => setGear({ project: p, name: d.name })}><IconGear size={13} /></button>
                               <button type="button" className="ib" title={tx('manage.011')} aria-label={tx('manage.054')} style={actBtn}
                                 onClick={() => setPending({ kind: 'dict', project: p, name: d.name })}><IconTrash size={13} /></button>
                             </>} />
@@ -550,16 +589,21 @@ function ManageDicts() {
       </div>
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} label={tx('manage.059', { name: menu.name })}
-          items={[{ key: 'rename', label: tx('manage.021') }, { key: 'move', label: tx('manage.022') }, { key: 'delete', label: tx('manage.011'), danger: true }]}
+          items={[{ key: 'rename', label: tx('manage.021') }, { key: 'settings', label: tx('dict.settings') }, { key: 'delete', label: tx('manage.011'), danger: true }]}
           onClose={() => setMenu(null)}
           onPick={(k) => {
             const m = menu;
             setMenu(null);
             if (k === 'rename') setRenaming({ project: m.project, name: m.name });
-            if (k === 'move') guard(() => set({ moveTarget: { kind: 'dict', project: m.project, name: m.name } }));
+            if (k === 'settings') setGear({ project: m.project, name: m.name });
             if (k === 'delete') setPending({ kind: 'dict', project: m.project, name: m.name });
           }} />
       )}
+      {adding && <NewDict project={adding} onClose={() => setAdding(null)} onDone={(name) => { const p = adding; setAdding(null); commit(); open({ project: p, name }); }} />}
+      {gearDict && <DictSettings key={gearDict.project + '/' + gearDict.name} dict={gearDict} onClose={() => setGear(null)}
+        onRename={(n) => { const g = gear!; rename(g, n); setGear({ ...g, name: n }); }} onMove={(to) => move(gear!, to)}
+        onDelete={() => { setPending({ kind: 'dict', ...gear! }); setGear(null); }} />}
+      {drag && <div aria-hidden="true" style={{ position: 'fixed', left: drag.x + 12, top: drag.y + 8, zIndex: 65, pointerEvents: 'none', padding: '5px 10px', background: 'var(--pop)', border: '1px solid var(--accent)', borderRadius: 7, fontSize: fz(12), boxShadow: '0 6px 18px rgba(0,0,0,0.35)' }}>{drag.name}</div>}
       {pending && <DeleteConfirm pending={pending} onDone={() => setPending(null)} />}
       {askLeave && (
         <ConfirmDialog zIndex={58} title={tx('manage.030')} body={tx('manage.060')}

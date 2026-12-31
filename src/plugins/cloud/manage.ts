@@ -7,7 +7,7 @@ import { showToast, useStore } from '../../state/store';
 import { cloudOps } from '../hooks';
 import { deleteTab, errText, readTabs, tabGrids, writeRows } from './api';
 import { allSheets, dataSid, setConfig, useCloud } from './config';
-import { listDicts, loadEnabled } from './dicts';
+import { listDicts, loadDicts, loadEnabled } from './dicts';
 import { flushFiling } from './filing';
 import { deleteProjectRow, ensureProjects, renameInStore, writeProject, type CloudProject } from './projects';
 import { dropFile, fidOf, putMeta, setSkill, FILES_TAB } from './sync';
@@ -63,6 +63,7 @@ export function installOps() {
   cloudOps.setSkill = (fids, on) => { void (async () => { for (const fid of fids) await setSkill(sidOfFid(fid), on); })(); };
   cloudOps.resetup = (fid) => useCloud.setState({ setup: { sid: sidOfFid(fid) } });
   cloudOps.retire = retire;
+  cloudOps.loadDict = (d) => loadDicts([d]);
   cloudOps.dictUrl = (name) => projOf(name).dictUrl;
   cloudOps.addProject = (name) => run(async () => { await writeProject({ name, dictUrl: '' }); ensureProjects([name]); });
   cloudOps.setProject = (name, patch) => run(async () => {

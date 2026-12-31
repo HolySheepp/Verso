@@ -1,6 +1,6 @@
 // 檔案選單、各種設定共用的動作：分類、已完成、搬專案、排序，都可以一次改好幾個檔案
 import { tx } from '../i18n';
-import { catOf, catsOf, dictIdOps, fileMeta, inverseOps, shownName, sortByOrder, type FileMeta, type FilingOp } from '../model/filing';
+import { catOf, catsOf, dictIdOf, dictIdOps, enableInCatOnly, fileMeta, inverseOps, shownName, sortByOrder, type FileMeta, type FilingOp } from '../model/filing';
 import type { StdValue } from '../model/length';
 import { SHARED, type FileDoc } from '../model/types';
 import { cloudOps } from '../plugins/hooks';
@@ -126,4 +126,39 @@ export function remapDictId(from: string, to: string, cloud: boolean) {
   s.patchFiling(dictIdOps(cloud ? s.filingCloud : s.filing, from, to), cloud);
   if (!Object.values(s.dictPersonal).some((m) => from in m)) return;
   s.set({ dictPersonal: Object.fromEntries(Object.entries(s.dictPersonal).map(([fid, m]) => { if (!(from in m)) return [fid, m]; const { [from]: v, ...rest } = m; return [fid, { ...rest, [to]: v }]; })) });
+}
+
+/** 字典搬到別的專案；雲端字典會在新專案的字典檔建新頁簽，寫完才刪舊的。回傳搬過去之後的名稱，沒搬是 null */
+export async function moveDictTo(project: string, name: string, to: string): Promise<string | null> {
+  const find = () => useStore.getState().project!.dicts.find((d) => d.project === project && d.name === name);
+  let d = find();
+  if (!d || project === to) return null;
+  if (d.cloud) {
+    const s = useStore.getState();
+    if (!s.cloudDictFile[to]) { showToast(tx('dict.noFile', { name: to }), { warn: true }); return null; }
+    if (d.cloud.gid >= 0 && s.project!.dicts.filter((x) => x.cloud?.sid === d!.cloud!.sid).length < 2) { showToast(tx('dict.lastTab'), { warn: true }); return null; }
+    // 內容還沒讀：先讀進來才搬得過去
+    if (d.unloaded) { await cloudOps.loadDict?.(d); d = find(); if (!d || d.unloaded) return null; }
+  }
+  const cloud = !!d.cloud, from = dictIdOf(d);
+  const before = new Set(useStore.getState().project!.dicts.filter((x) => x.project === to).map((x) => x.name));
+  useStore.getState().moveDict(project, name, to);
+  const now = useStore.getState().project!.dicts.find((x) => x.project === to && !before.has(x.name));
+  if (!now) return null;
+  if (dictIdOf(now) !== from) remapDictId(from, dictIdOf(now), cloud);
+  return now.name;
+}
+
+/** 新字典可以選在哪裡啟用的分類（字典跟檔案是同一邊的才有用） */
+export const scopeCats = (project: string): { id: string; name: string }[] => {
+  const s = useStore.getState();
+  if (s.cloudMode && !s.cloudDictFile[project]) return [];
+  return catsShown(s, project).map((id) => ({ id, name: filingOf(s).cats[id].name }));
+};
+/** 新字典只在一個分類啟用 */
+export function enableOnlyIn(cat: string, project: string, name: string) {
+  const s = useStore.getState();
+  const d = s.project!.dicts.find((x) => x.project === project && x.name === name);
+  if (!d || !filingOf(s).cats[cat]) return;
+  s.patchFiling(enableInCatOnly(filingOf(s), cat, s.project!.dicts.filter((x) => !!x.cloud === !!s.cloudMode), d));
 }
