@@ -129,6 +129,7 @@ export const STAMP_EXCLUDE: Record<Mode, MarkId[]> = {
 export interface SaveError { target: string; reason: string }
 
 /** 「更改專案」的對象 */
+export type FilingDialog = { kind: 'file'; fids: string[] } | { kind: 'cat'; id: string } | { kind: 'project'; name: string } | { kind: 'newCat'; project: string; fids?: string[] } | { kind: 'newProject' } | { kind: 'edit'; fid: string };
 export type MoveTarget = { kind: 'file'; index: number } | { kind: 'dict'; project: string; name: string };
 
 export interface TermDraft {
@@ -288,10 +289,11 @@ interface State {
   /** 按住快捷鍵查看舊原文 */
   srcPeek: boolean;
   dictPasteOpen: boolean;
-  manageProjectsOpen: boolean;
   /** 畫面中間短暫出現的提示 */
   /** warn：警告（驚嘆號圖示、一直留著，點了才關） */
-  toast: { text: string; k: number; warn?: boolean } | null;
+  toast: { text: string; k: number; warn?: boolean; action?: { label: string; run(): void } } | null;
+  /** 檔案、分類、專案的設定視窗；fileEdit 是編輯內容（本地檔案） */
+  filingDialog: FilingDialog | null;
   /** 換存檔資料夾時，新資料夾已有同名內容：讓使用者逐項選要用哪一份 */
   rootConflicts: { root: string; items: RootConflict[] } | null;
   /** 啟動時讀不到的檔案、字典 */
@@ -511,6 +513,8 @@ interface Actions {
   checkAll(): void;
   /** 字型載入好之後：已經報過問題的條目重新檢查一次（例如超出行長是用還沒載好的字型量的） */
   recheckReported(): void;
+  /** 這些檔案整個重新檢查（長度標準改了） */
+  recheckFiles(fids: string[]): void;
   skipCheck(): void;
   setCheck(id: CheckId, on: boolean): void;
   setBinding(ctx: ShortcutContext, action: ActionId, combos: string[]): void;
@@ -577,8 +581,8 @@ export async function aiAllows(): Promise<boolean> {
 }
 
 /** 畫面下方短暫顯示一行提示 */
-export function showToast(text: string, opts: { warn?: boolean } = {}) {
-  useStore.setState((st) => ({ toast: { text, k: (st.toast?.k ?? 0) + 1, warn: opts.warn } }));
+export function showToast(text: string, opts: { warn?: boolean; action?: { label: string; run(): void } } = {}) {
+  useStore.setState((st) => ({ toast: { text, k: (st.toast?.k ?? 0) + 1, warn: opts.warn, ...(opts.action ? { action: opts.action } : {}) } }));
 }
 
 /** 設標記；手動選「已翻譯」時，剛貼入待確認的條目也一起確認 */
@@ -1299,8 +1303,8 @@ export const useStore = create<Store>((set, get) => {
     recoveryAsk: false,
     srcPeek: false,
     dictPasteOpen: false,
-    manageProjectsOpen: false,
     toast: null,
+    filingDialog: null,
     longCells: null,
     unreadable: null,
     goneFiles: null,
@@ -2131,6 +2135,8 @@ export const useStore = create<Store>((set, get) => {
       set({
         project: { ...q, projects: q.projects.filter((x) => x !== name) },
         collapsedProjects: get().collapsedProjects.filter((x) => x !== name),
+        // 分類、專案的字典設定一起拿掉
+        filing: { files: get().filing.files, cats: Object.fromEntries(Object.entries(get().filing.cats).filter(([, c]) => c.project !== name)), projs: Object.fromEntries(Object.entries(get().filing.projs).filter(([k]) => k !== name)) },
         dictOverrides: remapOverrides(get().dictOverrides, (cur, dp, dn) => (cur === name || dp === name ? null : [cur, dp, dn])),
       });
     },
@@ -2276,6 +2282,12 @@ export const useStore = create<Store>((set, get) => {
       const others = p.glossary.filter((g) => !mine(g));
       const pos = at < 0 ? others.length : p.glossary.slice(0, at).filter((g) => !mine(g)).length;
       set({ project: { ...withDict(p, project, name), glossary: [...others.slice(0, pos), ...terms, ...others.slice(pos)] } });
+    },
+
+    recheckFiles(fids) {
+      const p = get().project;
+      const set = new Set(fids);
+      p?.files.forEach((f) => { if (f.fid && set.has(f.fid)) checkEntries(f.sheets.flatMap((sh) => sh.entries), fileStdFor(p, f)); });
     },
 
     recheckReported() {

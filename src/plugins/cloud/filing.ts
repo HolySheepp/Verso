@@ -77,7 +77,7 @@ export function flushFiling(): Promise<void> {
       // 換了資料表就不要了；其他情況下次同步再寫
       queue = did === dataSid() ? [...writing, ...queue] : queue;
       writing = [];
-      showToast(tx('cloud.writeFailed', { name: tx('cloud.dataUrl'), reason: errText(e) }), { warn: true });
+      showToast(tx('filing.writeFailed', { reason: errText(e) }), { warn: true });
     }
   });
   return chain;

@@ -7,6 +7,7 @@ import { emptyFields, rowRuns, type FieldMap, type FieldSel } from '../../model/
 import type { ColKey } from '../../model/paste';
 import type { LengthStd, StdValue } from '../../model/length';
 import type { CloudProject } from './projects';
+import { useStore } from '../../state/store';
 
 /** 一個欄位在 Google 表上的範圍：哪一欄、哪幾段列；open 代表一直到表的最後一列（之後新增的列也算） */
 export interface FieldRange { col: number; runs: [number, number][]; open: boolean }
@@ -49,7 +50,7 @@ export interface CloudConfig {
   dataUrl?: string;
   /** 團隊翻譯記憶表的網址（一個專案一個分頁，只往後加列） */
   tmUrl?: string;
-  /** 這台電腦「不再使用」的試算表（資料表裡別人設定的也不列出來） */
+  /** 舊版記在這台電腦的「不再使用」；現在改成全團隊共享（記在資料表），這裡不再看 */
   hidden?: string[];
   /** 留言用的用戶名（個人設定，只存在這台電腦） */
   userName?: string;
@@ -70,7 +71,7 @@ const EMPTY: CloudConfig = { on: false, clientId: '', clientSecret: '', sheets: 
 /** 設定、登入狀態與對話框（外掛自己的小 store） */
 export const useCloud = create<{
   cfg: CloudConfig; loaded: boolean; email: string | null;
-  setup: { sid?: string; gid?: number } | null; manage: boolean;
+  setup: { sid?: string; gid?: number } | null;
   conflicts: Conflict[];
   /** 同步中、上次同步完成的時間、上次同步的錯誤（給同步按鈕顯示） */
   syncing: boolean; lastSync: number | null; syncError: string;
@@ -82,8 +83,6 @@ export const useCloud = create<{
   builtin: boolean;
   /** 資料表裡的雲端專案 */
   projects: CloudProject[];
-  /** 管理專案的對話框 */
-  projectsOpen: boolean;
   /** 刪除 Google 上的列或分頁之前：預覽內容，確認後才刪 */
   askDelete: { title: string; rows: { row: number; cells: [string, string][] }[]; run(): Promise<void> } | null;
   /** 更新原文（雲端模式）的視窗：哪份試算表、從哪個頁簽打開 */
@@ -92,7 +91,7 @@ export const useCloud = create<{
   confirm: { title: string; body: string; ok: string; run(): Promise<void> } | null;
   /** 目前用的資料表 ID（見 dataSid） */
   active: string;
-}>(() => ({ active: '', builtin: false, projects: [], projectsOpen: false, askDelete: null, srcUpd: null, confirm: null, cfg: EMPTY, loaded: false, email: null, setup: null, manage: false, conflicts: [], syncing: false, lastSync: null, syncError: '', unsynced: false, shared: [] }));
+}>(() => ({ active: '', builtin: false, projects: [], askDelete: null, srcUpd: null, confirm: null, cfg: EMPTY, loaded: false, email: null, setup: null, conflicts: [], syncing: false, lastSync: null, syncError: '', unsynced: false, shared: [] }));
 
 /** 目前用的資料表（打開雲端模式時定下來；設定裡改了網址，要重新進入雲端模式才換） */
 export const dataSid = () => useCloud.getState().active;
@@ -100,9 +99,10 @@ export const dataSid = () => useCloud.getState().active;
 /** 用得到的試算表：資料表裡共用的設定為準，加上這台電腦自己設定的，扣掉不再使用的 */
 export function allSheets(): CloudSheet[] {
   const { cfg, shared } = useCloud.getState();
-  const hidden = new Set(cfg.hidden ?? []);
-  const out = shared.filter((x) => !hidden.has(x.sid));
-  cfg.sheets.forEach((x) => { if (!hidden.has(x.sid) && !out.some((y) => y.sid === x.sid)) out.push(x); });
+  const files = useStore.getState().filingCloud.files;
+  const gone = (sid: string) => !!files['g:' + sid]?.gone;
+  const out = shared.filter((x) => !gone(x.sid));
+  cfg.sheets.forEach((x) => { if (!gone(x.sid) && !out.some((y) => y.sid === x.sid)) out.push(x); });
   return out;
 }
 

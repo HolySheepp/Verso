@@ -177,7 +177,7 @@ export const loadAllDicts = () => loadDictContents(useStore.getState().project?.
 function watchDictLoads() {
   useStore.subscribe((s, prev) => {
     if (!s.project) return;
-    const opened = (s.manageDictsOpen && !prev.manageDictsOpen) || (s.manageProjectsOpen && !prev.manageProjectsOpen)
+    const opened = (s.manageDictsOpen && !prev.manageDictsOpen) || (!!s.filingDialog && !prev.filingDialog && !s.cloudMode)
       || (s.dictPasteOpen && !prev.dictPasteOpen) || (!!s.termDraft && !prev.termDraft) || (!!s.moveTarget && !prev.moveTarget);
     if (opened) { void loadAllDicts(); return; }
     if (s.project.dicts === prev.project?.dicts && s.file === prev.file && dictCtxOf(s) === dictCtxOf(prev) && s.cloudMode === prev.cloudMode) return;

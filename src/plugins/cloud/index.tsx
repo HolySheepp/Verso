@@ -15,17 +15,17 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Select } from '../../components/Select';
 import { Preview, type DraftSheet } from '../../components/ImportDialog';
 import { useScrollTabs } from '../../components/ScrollTabs';
-import { IconFolder, IconList, IconPlus, IconRefresh, IconWinClose } from '../../components/icons';
+import { IconPlus, IconRefresh, IconWinClose } from '../../components/icons';
 import { flushDicts, removeDicts, watchDicts } from './dicts';
 import { leaveProjects, writePresets } from './projects';
-import { ProjectsDialog } from './ProjectsDialog';
 import { SrcUpdateCloud, openSrcUpdate } from './SrcUpdateCloud';
 import { beforeExit, filingHook, rowHook, tabHook } from '../hooks';
 import { clearFiling, flushFiling, writeFiling } from './filing';
+import { installOps } from './manage';
 import type { VersoPlugin } from '../registry';
 import { builtinClient, useRate, errText, insertCol, login, loginStatus, logout, meta, moreLooks, LOOK_ROWS, readLooks, readLooksMany, readTabs, sidOf } from './api';
 import { allSheets, loadConfig, setConfig, toFields, toFieldMap, useCloud, type CloudSheet, type CloudTab } from './config';
-import { fidOf, saveCachesNow, previewKeys, wholeColumns, removedNow, setRemoved, rememberPos, isVersoTab, convertVersoTab, removeRows, tabRemove, rowOp, tabRename, tabDelete, tabInsert, currentSid, enterCloud, flushAll, pickShown, putSheet, refreshAll, removeSheet, resolveConflict, setSkill, watchStore } from './sync';
+import { fidOf, saveCachesNow, previewKeys, wholeColumns, removedNow, setRemoved, rememberPos, isVersoTab, convertVersoTab, removeRows, tabRemove, rowOp, tabRename, tabDelete, tabInsert, currentSid, enterCloud, flushAll, pickShown, putSheet, refreshAll, resolveConflict, watchStore } from './sync';
 import { isIdle, onWake } from './idle';
 import { TeamPicker } from './TeamPicker';
 import { migrateTeams } from './teams';
@@ -148,18 +148,12 @@ function SyncButton() {
   );
 }
 
-/** 檔案選單（雲端模式）：新增、管理 Google 表，重新讀取 */
+/** 檔案選單（雲端模式）：新增 Google 表，重新讀取 */
 function CloudFileMenu({ close }: { close(): void }) {
   return (
     <>
       <button type="button" className="dd" style={menuItem} onClick={() => { close(); useCloud.setState({ setup: {} }); }}>
         <IconPlus size={14} />{tx('cloud.addSheet')}
-      </button>
-      <button type="button" className="dd" style={menuItem} onClick={() => { close(); useCloud.setState({ manage: true }); }}>
-        <IconList size={14} />{tx('cloud.manage')}
-      </button>
-      <button type="button" className="dd" style={menuItem} onClick={() => { close(); useCloud.setState({ projectsOpen: true }); }}>
-        <IconFolder size={14} />{tx('cloud.projects')}
       </button>
       <button type="button" className="dd" style={menuItem} onClick={() => { close(); void refreshAll(false).then(() => { if (!useCloud.getState().syncError) showToast(tx('cloud.refreshed')); }); }}>
         <IconRefresh size={14} />{tx('cloud.refresh')}
@@ -234,7 +228,8 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
   const teamProjects = useCloud((s) => s.projects);
   const shared = useCloud((s) => s.shared);
   const projects = useMemo(() => [...new Set([SHARED, ...teamProjects.map((p) => p.name), ...allSheets().map((x) => x.project || SHARED)])], [teamProjects, shared]);
-  const oldOf = (sid?: string | null) => allSheets().find((x) => x.sid === sid);
+  // 不再使用的檔案也找得到（重新加入就恢復原本的設定）
+  const oldOf = (sid?: string | null) => allSheets().find((x) => x.sid === sid) ?? shared.find((x) => x.sid === sid);
   const old = oldOf(sid0);
   const [url, setUrl] = useState(sid0 ? `https://docs.google.com/spreadsheets/d/${sid0}` : '');
   const [project, setProject] = useState(old?.project ?? (projects.includes(useStore.getState().project?.files[useStore.getState().file]?.project ?? '') ? useStore.getState().project!.files[useStore.getState().file].project : SHARED));
@@ -454,42 +449,6 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
   );
 }
 
-/** 管理設定過的 Google 表：重新設定、不再使用（Google 上的不動） */
-function ManageDialog() {
-  // 資料表裡共用的和這台電腦自己設定的都列出來
-  useCloud((s) => s.cfg);
-  useCloud((s) => s.shared);
-  const sheets = allSheets();
-  const close = () => useCloud.setState({ manage: false });
-  const [ask, setAsk] = useState<CloudSheet | null>(null);
-  const setsFeature = true; // 群組與技能串是正式功能：技能檔案開關一直顯示
-  return (
-    <Shell title={tx('cloud.manage')} width={setsFeature ? 720 : 620} onClose={close}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '14px 20px 20px', maxHeight: 460, overflowY: 'auto' }}>
-        {!sheets.length && <div style={{ fontSize: fz(12.5), color: 'var(--mute)' }}>{tx('cloud.noSheets')}</div>}
-        {sheets.map((x, i) => (
-          <div key={x.sid} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 6, background: i % 2 ? 'transparent' : 'var(--ov1)' }}>
-            <span style={{ flexGrow: 1, minWidth: 0, fontSize: fz(13), overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.title || x.sid}</span>
-            <span style={{ fontSize: fz(12), color: 'var(--mute)' }}>{x.project}</span>
-            <span style={{ fontSize: fz(12), color: 'var(--mute)' }}>{tx('cloud.tabCount', { n: x.tabs.length })}</span>
-            {setsFeature && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: fz(12), color: 'var(--text2)', flexShrink: 0 }}>
-                <input type="checkbox" checked={!!x.skill} onChange={(e) => void setSkill(x.sid, e.target.checked)} />{tx('cloud.skillFile')}
-              </label>
-            )}
-            <button type="button" className="btn btn-ghost" style={btn} onClick={() => useCloud.setState({ manage: false, setup: { sid: x.sid } })}>{tx('cloud.resetup')}</button>
-            <button type="button" className="btn btn-ghost" style={btn} onClick={() => setAsk(x)}>{tx('cloud.remove')}</button>
-          </div>
-        ))}
-      </div>
-      {ask && (
-        <ConfirmDialog zIndex={60} title={tx('cloud.removeAsk', { name: ask.title || ask.sid })} body={tx('cloud.removeBody')}
-          choices={[{ label: tx('cloud.cancel'), onClick: () => setAsk(null) }, { label: tx('cloud.remove'), primary: true, onClick: () => { const x = ask; setAsk(null); void removeSheet(x.sid); } }]} />
-      )}
-    </Shell>
-  );
-}
-
 /** 刪除 Google 上的列或分頁之前：列出內容，確認後才刪 */
 function DeletePreview({ ask }: { ask: NonNullable<ReturnType<typeof useCloud.getState>['askDelete']> }) {
   const [busy, setBusy] = useState(false);
@@ -577,8 +536,6 @@ function UserNameDialog() {
 
 function Overlay() {
   const setup = useCloud((s) => s.setup);
-  const manage = useCloud((s) => s.manage);
-  const projectsOpen = useCloud((s) => s.projectsOpen);
   const askDelete = useCloud((s) => s.askDelete);
   const srcUpd = useCloud((s) => s.srcUpd);
   const confirm = useCloud((s) => s.confirm);
@@ -586,8 +543,6 @@ function Overlay() {
     <>
       <UserNameDialog />
       {setup && <SetupDialog key={setup.sid ?? 'new'} sid0={setup.sid} gid0={setup.gid} />}
-      {manage && <ManageDialog />}
-      {projectsOpen && <ProjectsDialog />}
       {askDelete && <DeletePreview ask={askDelete} />}
       {confirm && (
         <ConfirmDialog zIndex={70} title={confirm.title} body={confirm.body}
@@ -609,6 +564,7 @@ async function start(step: (p: number, text: string) => void) {
   watchDicts();
   startTmSync();
   filingHook.write = writeFiling;
+  installOps();
   rowHook.fn = (kind, rows, count) => (kind === 'remove' ? removeRows(rows) : rowOp(kind, rows, count));
   tabHook.remove = tabRemove;
   tabHook.rename = tabRename;

@@ -23,7 +23,8 @@ import { LengthDialog } from './components/LengthDialog';
 import { Splash } from './components/Splash';
 import { RootConflictDialog } from './components/RootConflictDialog';
 import { TmDialogs } from './components/TmPanel';
-import { ManageDictsDialog, ManageProjectsDialog, MoveProjectDialog } from './components/ManageDialogs';
+import { ManageDictsDialog, MoveProjectDialog } from './components/ManageDialogs';
+import { FilingDialogs } from './components/FilingDialogs';
 import { TmMoveAsk } from './components/TmMoveAsk';
 import { Shortcuts } from './components/Shortcuts';
 import { ConfirmDialog } from './components/ConfirmDialog';
@@ -75,22 +76,24 @@ function Toast() {
   useEffect(() => {
     // 警告不自己消失，要使用者點掉
     if (!toast || toast.warn) return;
-    const t = setTimeout(() => useStore.setState({ toast: null }), toast.text.length > 20 ? 3000 : 1400);
+    const t = setTimeout(() => useStore.setState({ toast: null }), toast.action ? 7000 : toast.text.length > 20 ? 3000 : 1400);
     return () => clearTimeout(t);
   }, [toast]);
   if (!toast) return null;
   return (
     // 用 flex 置中而不是 translate(-50%)，避免落在半個像素上讓字變模糊
-    <div style={{ position: 'fixed', inset: 0, zIndex: 80, pointerEvents: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-    <div key={toast.k} role={toast.warn ? 'alert' : 'status'} className="toast" title={toast.warn ? tx('app.toastDismiss') : undefined}
+    <div style={{ position: 'fixed', inset: 0, zIndex: 80, pointerEvents: 'none', display: 'flex', alignItems: toast.action ? 'flex-end' : 'center', justifyContent: 'center', paddingBottom: toast.action ? 44 : 0 }}>
+    <div key={toast.k} role={toast.warn ? 'alert' : 'status'} className={toast.action ? 'toast-act' : 'toast'} title={toast.warn ? tx('app.toastDismiss') : undefined}
       onClick={toast.warn ? () => useStore.setState({ toast: null }) : undefined}
       style={{
-      pointerEvents: toast.warn ? 'auto' : undefined, cursor: toast.warn ? 'pointer' : undefined,
+      pointerEvents: toast.warn || toast.action ? 'auto' : undefined, cursor: toast.warn ? 'pointer' : undefined,
       display: 'flex', alignItems: 'center', gap: 8,
       padding: '12px 22px', background: 'var(--pop)', border: '1px solid var(--line4)', borderRadius: 12, boxShadow: '0 16px 40px rgba(0,0,0,0.35)',
       fontSize: fz(14), fontWeight: 600, color: 'var(--text)',
     }}>
       {toast.warn ? <IconWarn size={16} sw={2.4} stroke="var(--warntx)" /> : <IconCheck size={16} sw={2.6} stroke="var(--accent2)" />}{toast.text}
+      {toast.action && <button type="button" className="btn btn-ghost" onClick={() => { toast.action!.run(); useStore.setState({ toast: null }); }}
+        style={{ height: 28, padding: '0 12px', marginLeft: 6, background: 'var(--btn)', border: '1px solid var(--line4)', borderRadius: 7, fontSize: fz(12.5), fontWeight: 600, color: 'var(--accent2)' }}>{toast.action.label}</button>}
     </div>
     </div>
   );
@@ -337,7 +340,7 @@ export default function App() {
       )}
       <Shortcuts />
       <DictPasteDialog />
-      <ManageProjectsDialog />
+      <FilingDialogs />
       <ManageDictsDialog />
       <TmDialogs />
       <MoveProjectDialog />

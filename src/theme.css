@@ -162,6 +162,9 @@ html[data-resize=nesw],html[data-resize=nesw] *{cursor:nesw-resize !important}
 /* 畫面中間的短暫提示：淡入、停一下、淡出 */
 @keyframes verso-toast{0%{opacity:0}12%{opacity:1}75%{opacity:1}100%{opacity:0}}
 .toast{animation:verso-toast 1400ms ease forwards}
+/* 有按鈕的提示（復原）停久一點 */
+@keyframes verso-toast-act{0%{opacity:0}3%{opacity:1}95%{opacity:1}100%{opacity:0}}
+.toast-act{animation:verso-toast-act 7000ms ease forwards}
 /* 輸入框上的標色：QA 問題的位置、命中字典的詞 */
 mark.tm-issue{color:transparent;background:color-mix(in srgb,#e8b93a 32%,transparent);border-radius:2px;box-shadow:inset 0 -2px 0 #e8b93a}
 mark.tm-search{color:transparent;background:var(--acc-soft2);border-radius:2px;text-decoration:underline 1.5px var(--accent);text-underline-offset:4px;text-decoration-skip-ink:none}

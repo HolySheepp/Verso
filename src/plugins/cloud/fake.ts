@@ -52,6 +52,7 @@ export function invoke(cmd: string, a: { method: string; path: string; body: any
       else if (r.deleteDimension) { const g = r.deleteDimension.range; const tab = b.tabs.find((t) => t.gid === g.sheetId)!; tab.rows.splice(g.startIndex, g.endIndex - g.startIndex); replies.push({}); }
       else if (r.moveDimension) { const m = r.moveDimension; const tab = b.tabs.find((t) => t.gid === m.source.sheetId)!; const [row] = tab.rows.splice(m.source.startIndex, 1); const dest = m.destinationIndex > m.source.startIndex ? m.destinationIndex - 1 : m.destinationIndex; tab.rows.splice(dest, 0, row); replies.push({}); }
       else if (r.appendDimension) { const tab = b.tabs.find((t) => t.gid === r.appendDimension.sheetId)!; tab.cols = (tab.cols ?? 100) + r.appendDimension.length; replies.push({}); }
+      else if (r.deleteSheet) { b.tabs = b.tabs.filter((t) => t.gid !== r.deleteSheet.sheetId); replies.push({}); }
       else if (r.addSheet) { const gid = nextGid++; b.tabs.push({ gid, title: r.addSheet.properties.title, rows: [] }); replies.push({ addSheet: { properties: { sheetId: gid } } }); }
       else throw new Error('unsupported ' + JSON.stringify(r).slice(0, 80));
     }

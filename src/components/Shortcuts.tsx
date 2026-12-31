@@ -80,7 +80,7 @@ function visibleKeys(s: ReturnType<typeof useStore.getState>, sel: number): stri
 export function shortcutsBlocked(key?: string): boolean {
   const s = useStore.getState();
   if (s.settingsOpen || s.termDraft || s.pasteOpen || s.srcUpdate !== null || s.recoveryAsk || s.importOpen || s.dictPasteOpen
-    || s.manageProjectsOpen || s.manageDictsOpen || s.moveTarget || s.lengthDialog || s.askSave || s.updatePrompt || s.rootConflicts
+    || s.filingDialog || s.manageDictsOpen || s.moveTarget || s.lengthDialog || s.askSave || s.updatePrompt || s.rootConflicts
     || s.longCells?.length || s.unreadable?.length || s.goneFiles?.length) return true;
   // 檔案欄的刪除確認、複製前的確認、右鍵選單這些只存在畫面上的對話框
   if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return true;
@@ -118,12 +118,13 @@ export function Shortcuts() {
       if (ev.key === 'F5' || ((ev.ctrlKey || ev.metaKey) && ev.code === 'KeyR')) ev.preventDefault();
 
       // 對話框開著時只處理 Esc 關閉設定與詞條視窗；貼入視窗怕內容遺失，不用 Esc 關
-      if (s.settingsOpen || s.termDraft || s.pasteOpen || s.srcUpdate !== null || s.recoveryAsk || s.importOpen || s.dictPasteOpen || s.manageProjectsOpen || s.manageDictsOpen || s.moveTarget || s.lengthDialog) {
+      if (s.settingsOpen || s.termDraft || s.pasteOpen || s.srcUpdate !== null || s.recoveryAsk || s.importOpen || s.dictPasteOpen || s.filingDialog || s.manageDictsOpen || s.moveTarget || s.lengthDialog) {
         if (ev.key === 'Escape' && s.moveTarget) { ev.preventDefault(); s.set({ moveTarget: null }); return; }
         if (ev.key === 'Escape' && s.termDraft && !s.settingsOpen) { ev.preventDefault(); s.set({ termDraft: null }); return; }
         if (ev.key === 'Escape' && s.lengthDialog) { ev.preventDefault(); s.set({ lengthDialog: null }); return; }
-        // 管理專案、管理字典裡可能有還沒存的修改，不用 Esc 關
-        if (ev.key === 'Escape' && !s.pasteOpen && !s.importOpen && !s.dictPasteOpen && !s.manageDictsOpen && !s.manageProjectsOpen) {
+        if (ev.key === 'Escape' && s.filingDialog && s.filingDialog.kind !== 'edit') { if (!document.querySelector('[role="alertdialog"]')) { ev.preventDefault(); s.set({ filingDialog: null }); } return; }
+        // 編輯內容、管理字典裡可能有還沒存的修改，不用 Esc 關
+        if (ev.key === 'Escape' && !s.pasteOpen && !s.importOpen && !s.dictPasteOpen && !s.manageDictsOpen && !s.filingDialog) {
           ev.preventDefault();
           s.set({ settingsOpen: false, termDraft: null, accentPreview: null });
         }

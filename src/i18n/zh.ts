@@ -323,19 +323,9 @@ export const ZH = {
   'search.replaceEntry': '取代本條內容', // 搜尋結果每一筆的取代按鈕
   'search.replaceOne': '取代本處', // 點搜尋命中的字（滑鼠提示）
   'side.scope.filter': '篩選器', // 搜尋範圍：進階搜尋有篩選時，只搜目前檔案裡通過篩選的條目
-  'cloud.projects': '管理專案', // 檔案選單（雲端模式）；對話框標題
-  'cloud.needData': '請先在設定 > 雲端填 Verso 資料表，專案才會存起來', // 雲端模式：管理專案
-  'cloud.renameProject': '改名', // 雲端模式：管理專案
-  'cloud.deleteProject': '刪除', // 雲端模式：管理專案
   'cloud.projectHasFiles': '這個專案還有檔案，先把檔案移到別的專案才能刪', // 雲端模式：管理專案
   'cloud.dictFile': '雲端字典檔', // 雲端模式：管理專案（這個專案的字典 Google 表網址）
-  'cloud.projectStd': '預設長度標準', // 雲端模式：管理專案
   'cloud.stdCustom': '自訂', // 雲端模式：管理專案（不在常用標準裡的長度標準）
-  'cloud.projectFiles': '檔案', // 雲端模式：管理專案
-  'cloud.noFiles': '沒有檔案', // 雲端模式：管理專案
-  'cloud.moveTo': '移到專案', // 雲端模式：管理專案
-  'cloud.newProject': '新專案名稱', // 雲端模式：管理專案
-  'cloud.addProject': '新增專案', // 雲端模式：管理專案
   'cloud.deleteProjectAsk': '刪除專案「{name}」？', // 雲端模式：管理專案
   'cloud.deleteProjectBody': '只會從 Verso 資料表拿掉這個專案，Google 上的字典檔不會動。', // 雲端模式：管理專案
   'dict.cloud': '雲端', // 啟用的字典、字典管理：雲端字典的標示
@@ -352,7 +342,6 @@ export const ZH = {
   'cloud.loggingIn': '請在瀏覽器完成登入…', // 雲端模式：登入中
   'cloud.logout': '登出', // 雲端模式：按鈕
   'cloud.addSheet': '新增 Google 表', // 檔案選單（雲端模式）
-  'cloud.manage': '管理 Google 表', // 檔案選單（雲端模式）；對話框標題
   'cloud.refresh': '重新讀取', // 檔案選單（雲端模式）
   'cloud.dataUrl': '團隊', // 設定／雲端：團隊（一份共用的 Verso 資料表）
   'team.add': '新增團隊', // 設定／雲端的團隊選單
@@ -393,12 +382,10 @@ export const ZH = {
   'cloud.cancel': '取消', // 雲端模式：按鈕
   'cloud.save': '儲存', // 雲端模式：按鈕
   'cloud.saving': '儲存中…', // 雲端模式：按鈕
-  'cloud.noSheets': '還沒有設定過的 Google 表', // 雲端模式：管理
-  'cloud.tabCount': '{n} 個分頁', // 雲端模式：管理
-  'cloud.resetup': '重新設定', // 雲端模式：管理
+  'cloud.resetup': '重新設定範圍', // 雲端模式：管理
   'cloud.remove': '不再使用', // 雲端模式：管理
   'cloud.removeAsk': '不再使用「{name}」？', // 雲端模式：確認
-  'cloud.removeBody': '只是從 Verso 拿掉，Google 上的表不會動。', // 雲端模式：確認
+  'cloud.removeBody': '會影響全團隊：檔案會從所有人的 Verso 移除。Google 上的表不會動，重新加入同一個網址就會恢復。', // 雲端模式：確認
   'cloud.conflictTitle': '#{id} 已經被別人改過', // 雲端模式：寫回衝突
   'cloud.conflictSrc': '原文', // 雲端模式：寫回衝突
   'cloud.conflictMine': '我的', // 雲端模式：寫回衝突
@@ -418,11 +405,7 @@ export const ZH = {
   'cloud.errNetwork': '連不上 Google，請檢查網路', // 雲端模式：錯誤
   'cloud.errOther': 'Google 回報錯誤：{msg}', // 雲端模式：錯誤
   'projset.title': '專案設定：{name}', // 管理專案：點專案名稱後右邊的標題
-  'projset.dicts': '自動啟用的字典', // 專案設定
-  'projset.dictsHint': '打開這個專案的檔案時，勾起來的字典會自動啟用（跟字典頁的開關是同一份）', // 專案設定
   'projset.noDicts': '還沒有字典', // 專案設定
-  'projset.std': '預設長度標準', // 專案設定
-  'projset.stdHint': '這個專案的檔案沒有自己設定長度標準時用這個', // 專案設定
   'projset.stdUnset': '不設定', // 專案設定：預設長度標準的選項
   'projset.stdNone': '無上限', // 專案設定：預設長度標準的選項
   'projset.ai': 'AI 設定', // 專案設定
@@ -618,7 +601,6 @@ export const ZH = {
   'nav.011': '{n} 個頁簽', // 檔案與頁簽列
   'nav.012': '手動貼入', // 檔案與頁簽列
   'nav.013': '匯入檔案', // 檔案與頁簽列
-  'nav.014': '管理專案', // 檔案與頁簽列
   'nav.015': '隱藏檔案欄', // 檔案與頁簽列
   'nav.016': '頁簽「{v1}」', // 檔案與頁簽列
   'nav.017': '重新命名', // 檔案與頁簽列
@@ -627,7 +609,6 @@ export const ZH = {
   'nav.020': '插入', // 檔案與頁簽列
   'nav.021': '更新原文', // 檔案與頁簽列
   'nav.022': '檔案「{v1}」', // 檔案與頁簽列
-  'nav.023': '更改專案', // 檔案與頁簽列
   'nav.clearSheetAsk': '清除頁簽「{name}」？', // 檔案與頁簽列
   'nav.deleteSheetAsk': '刪除頁簽「{name}」？', // 檔案與頁簽列
   'nav.025': '保留頁簽，但頁簽內容將被清空。', // 檔案與頁簽列
@@ -724,17 +705,9 @@ export const ZH = {
   'manage.020': '移到共用', // 管理專案／字典視窗
   'manage.021': '重新命名', // 管理專案／字典視窗
   'manage.022': '移動到...', // 管理專案／字典視窗
-  'manage.023': '刪除檔案', // 管理專案／字典視窗
-  'manage.024': '管理專案', // 管理專案／字典視窗
-  'manage.025': '新增專案', // 管理專案／字典視窗
-  'manage.026': '專案名稱…', // 管理專案／字典視窗
-  'manage.027': '{length} 個檔案', // 管理專案／字典視窗
-  'manage.028': '刪除專案{p}', // 管理專案／字典視窗
-  'manage.029': '選擇左邊的檔案', // 管理專案／字典視窗
   'manage.030': '有未儲存的修改', // 管理專案／字典視窗
   'manage.031': '這個檔案的修改還沒儲存。', // 管理專案／字典視窗
   'manage.032': '不儲存', // 管理專案／字典視窗
-  'manage.033': '專案操作', // 管理專案／字典視窗
   'manage.036': '頁簽', // 管理專案／字典視窗
   'manage.037': '頁簽名稱', // 管理專案／字典視窗
   'manage.038': '新增頁簽', // 管理專案／字典視窗
@@ -1201,4 +1174,45 @@ export const ZH = {
   'update.006': '安裝中，安裝完成後自動重啟', // 自動更新
   'update.007': '更新失敗：{v1}，用目前的版本開啟', // 自動更新
   'update.008': '準備更新', // 自動更新
+  'filing.writeFailed': '分類、檔案設定沒有寫進資料表：{reason}', // 雲端模式：警告提示
+  'filing.undo': '復原', // 提示上的按鈕：退回剛剛的移動
+  'filing.nFiles': '{n} 個檔案', // 選了好幾個檔案時代替檔名
+  'filing.doneToast': '「{name}」已移到「已完成」', // 提示
+  'filing.undoneToast': '「{name}」已移回未完成', // 提示
+  'filing.movedToast': '「{name}」已移到「{to}」', // 提示
+  'filing.dissolvedToast': '已解散分類「{name}」', // 提示
+  'filing.noCat': '未分類', // 檔案選單：沒有分類的檔案
+  'filing.done': '已完成', // 檔案選單：每個分類底下的標題；檔案設定的開關
+  'filing.project': '專案', // 檔案選單、檔案設定
+  'filing.cat': '分類', // 檔案選單、檔案設定：專案底下的檔案分類
+  'filing.all': '全部', // 檔案選單：專案、分類的選項
+  'filing.newCat': '新增分類', // 檔案選單的選項、視窗標題
+  'filing.projectSettings': '專案設定', // 齒輪按鈕、右鍵選單
+  'filing.catSettings': '分類設定', // 齒輪按鈕、右鍵選單
+  'filing.fileSettings': '檔案設定', // 右鍵選單
+  'filing.select': '選取', // 檔案右鍵選單
+  'filing.unselect': '取消選取', // 檔案右鍵選單
+  'filing.picked': '已選 {n} 個檔案', // 檔案選單上方
+  'filing.markDone': '標記為已完成', // 檔案右鍵選單
+  'filing.markUndone': '取消已完成', // 檔案右鍵選單
+  'filing.editContent': '編輯內容', // 本地檔案右鍵選單、視窗標題
+  'filing.selectAll': '全選', // 分類右鍵選單
+  'filing.sortName': '依名稱排序', // 分類右鍵選單
+  'filing.sortTime': '依加入時間排序', // 分類右鍵選單
+  'filing.dissolve': '解散', // 分類右鍵選單：拿掉分類，檔案回未分類
+  'filing.empty': '這個專案還沒有檔案', // 檔案選單
+  'filing.mixed': '多種設定', // 檔案設定：選了好幾個檔案而且設定不一樣
+  'filing.followCat': '依照分類', // 檔案設定：字典、長度標準
+  'filing.followProject': '依照專案', // 檔案、分類設定：字典、長度標準
+  'filing.fileTitle': '檔案設定：{name}', // 視窗標題
+  'filing.filesTitle': '檔案設定：{n} 個檔案', // 視窗標題
+  'filing.catTitle': '分類設定：{name}', // 視窗標題
+  'filing.shownName': '顯示名稱', // 檔案設定
+  'filing.name': '名稱', // 分類、專案設定
+  'filing.dicts': '字典', // 檔案、分類、專案設定
+  'filing.std': '長度標準', // 檔案、分類、專案設定
+  'filing.catExists': '已經有同名的分類', // 分類名稱檢查
+  'filing.nameEmpty': '名稱不能空白', // 名稱檢查
+  'filing.add': '新增', // 按鈕
+  'filing.deleteProject': '刪除專案', // 專案設定
 } as const;

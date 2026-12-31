@@ -6,7 +6,7 @@ import { tx } from '../../i18n';
 import { dictKey, type DictInfo, type GlossaryTerm } from '../../model/types';
 import { showToast, useStore } from '../../state/store';
 import { dictCtxOf } from '../../state/filing';
-import { dictIdOps } from '../../model/filing';
+import { remapDictId } from '../../state/filingOps';
 import { addTab, appendRows, deleteRows, deleteTab, errText, readTabs, renameTab, sidOf, tabGrids, writeRows } from './api';
 
 const DICT_HEAD = ['原文', '譯文', '備註'];
@@ -151,7 +151,7 @@ export function flushDicts(): Promise<void> {
         const p = useStore.getState().project!;
         useStore.setState({ project: { ...p, dicts: p.dicts.map((x) => (x.project === d.project && x.name === d.name && x.cloud?.gid === -1 ? { ...x, cloud: { sid: d.cloud!.sid, gid } } : x)) } });
         // 建好分頁後字典的 ID 變了：設定裡先記的跟著換
-        if (d.did) useStore.getState().patchFiling(dictIdOps(useStore.getState().filingCloud, d.did, `${gid}@${d.cloud!.sid}`), true);
+        if (d.did) remapDictId(d.did, `${gid}@${d.cloud!.sid}`, true);
       } catch (e) { showToast(tx('cloud.writeFailed', { name: d.name, reason: errText(e) }), { warn: true }); }
     }
     const p = useStore.getState().project!;

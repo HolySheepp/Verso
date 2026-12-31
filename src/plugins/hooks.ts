@@ -16,6 +16,22 @@ export const tabHook: {
 /** 雲端檔案的分類、設定改了：外掛寫進資料表 */
 export const filingHook: { write?: (ops: import('../model/filing').FilingOp[]) => void } = {};
 
+/** 檔案、專案設定裡跟 Google 有關的動作（雲端外掛裝上去；本地檔案用不到） */
+export const cloudOps: {
+  /** 改檔案的專案、長度標準（null 是不自己選） */
+  setMeta?: (list: { fid: string; project?: string; lengthStd?: import('../model/length').StdValue | null }[]) => Promise<void>;
+  setSkill?: (fids: string[], on: boolean) => void;
+  /** 重新設定範圍 */
+  resetup?: (fid: string) => void;
+  /** 不再使用（全團隊） */
+  retire?: (fids: string[]) => Promise<void>;
+  dictUrl?: (project: string) => string;
+  addProject?: (name: string) => Promise<void>;
+  setProject?: (name: string, patch: { dictUrl?: string; std?: import('../model/length').StdValue | null }) => Promise<void>;
+  renameProject?: (from: string, to: string) => Promise<void>;
+  deleteProject?: (name: string) => Promise<void>;
+} = {};
+
 /** 軟體結束前要做完的事（例如雲端模式把還沒寫回的譯文寫回去）；每件最多等 8 秒 */
 export const beforeExit = new Set<() => Promise<void>>();
 

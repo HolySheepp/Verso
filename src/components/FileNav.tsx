@@ -1,18 +1,19 @@
 import { tx } from '../i18n';
 import { useRef, useState, useEffect } from 'react';
-import { currentOf, isShown, shownCount, showToast, useStore, useStorePick } from '../state/store';
-import { plugins } from '../plugins/registry';
+import { currentOf, shownCount, showToast, useStore, useStorePick } from '../state/store';
+import { filingOf } from '../state/filing';
+import { shownName } from '../model/filing';
+import { FileMenu } from './FileMenu';
 import { tabHook } from '../plugins/hooks';
-import { requestFile } from '../state/saver';
 import { ContextMenu } from './ContextMenu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RenameInput } from './RenameInput';
 import { sheetNameError } from '../model/names';
 import { markName, markVisual } from '../model/marks';
-import { fileDoneShown, fileProgressShown, percentOf, sheetDone, sheetProgress } from '../model/progress';
+import { fileDoneShown, percentOf, sheetDone, sheetProgress } from '../model/progress';
 import type { MarkId } from '../model/types';
 import { MarkIcon } from './MarkIcon';
-import { IconArrowR, IconCheck, IconChevD, IconChevL, IconChevR, IconFile, IconHideTop, IconList, IconPaste, IconPlus, IconSheet } from './icons';
+import { IconArrowR, IconCheck, IconChevD, IconChevL, IconChevR, IconFile, IconHideTop, IconSheet } from './icons';
 import { fz } from '../model/fonts';
 
 const navBtn: React.CSSProperties = {
@@ -20,21 +21,15 @@ const navBtn: React.CSSProperties = {
   background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 8, color: 'var(--text2)',
 };
 
-const menuItem: React.CSSProperties = {
-  width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: 0, borderRadius: 6,
-  background: 'transparent', color: 'var(--text2)', textAlign: 'left',
-};
-
-
 /** 頁簽列（目前檔案底下的頁簽）與檔案選擇 */
 /** 頁簽、檔案都翻完時名稱旁的勾（主題色） */
-function Done({ label }: { label: string }) {
+export function Done({ label }: { label: string }) {
   return <span role="img" aria-label={label} title={label} style={{ flexShrink: 0, display: 'flex', color: 'var(--accent)' }}><IconCheck size={12} sw={2.6} /></span>;
 }
 
 export function FileNav({ tabW }: { tabW: number }) {
   // 只訂閱這個區塊用到的資料（包含 currentOf 等輔助函式間接用到的）
-  const s = useStorePick('project', 'mode', 'file', 'sheetBy', 'selBy', 'collapsedProjects', 'fileMenuOpen', 'cloudMode', 'set', 'setSheet', 'renameSheet', 'deleteSheet', 'clearSheet');
+  const s = useStorePick('project', 'mode', 'file', 'sheetBy', 'selBy', 'fileMenuOpen', 'filing', 'filingCloud', 'cloudMode', 'set', 'setSheet', 'renameSheet', 'deleteSheet', 'clearSheet');
   const project = s.project!;
   const { fileDoc, sheetIdx } = currentOf(s);
   const menuOpen = s.fileMenuOpen;
@@ -51,7 +46,6 @@ export function FileNav({ tabW }: { tabW: number }) {
   // 最近兩下點的頁簽：雙擊改名必須兩下都點在同一個頁簽上（頁簽列會滑動，快速點兩個不同頁簽時瀏覽器可能誤判為雙擊）
   const lastClicks = useRef<number[]>([]);
   const [ask, setAsk] = useState<{ kind: 'clear' | 'delete'; i: number } | null>(null);
-  const [fileMenu, setFileMenu] = useState<{ i: number; x: number; y: number } | null>(null);
   const onTabMenu = (k: string, i: number) => {
     setTabMenu(null);
     // AI 處理中：不能刪除、移除、插入頁簽（AI 用位置記它在處理哪個頁簽）
@@ -207,60 +201,14 @@ export function FileNav({ tabW }: { tabW: number }) {
             background: 'var(--panel)', border: '1px solid var(--line3)', borderRadius: 8, textAlign: 'left',
           }}>
           <IconFile size={15} stroke="var(--mute)" style={{ flexShrink: 0 }} />
-          <span style={{ flexGrow: 1, minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', fontSize: fz(12.5), color: noFiles ? 'var(--accent2)' : 'var(--textsoft)' }}>{noFiles ? tx('nav.007') : fileDoc.name}</span>
+          <span style={{ flexGrow: 1, minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', fontSize: fz(12.5), color: noFiles ? 'var(--accent2)' : 'var(--textsoft)' }}>{noFiles ? tx('nav.007') : shownName(filingOf(s, fileDoc), fileDoc)}</span>
           {!noFiles && fileDoneShown(fileDoc) && <Done label={tx('nav.008')} />}
           <span style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, fontSize: fz(11), color: 'var(--text2)', padding: '2px 8px', borderRadius: 10, background: 'var(--chip)' }}>
             {tx('nav.009')}<span role="img" aria-label={tx('nav.010')} style={{ display: 'flex' }}><IconArrowR size={10} sw={2.4} /></span>{tx('nav.targetLang')}
           </span>
           <IconChevD size={14} stroke="var(--mute)" style={{ flexShrink: 0 }} />
         </button>
-        {menuOpen && (
-          <div role="listbox" aria-label={tx('nav.006')} className="pop" style={{ position: 'absolute', top: 42, left: 0, right: 0, zIndex: 30 }}>
-            {/* 依專案分組，每組可以收合 */}
-            <div style={{ maxHeight: 'min(60vh, 520px)', overflowY: 'auto' }}>
-              {project.projects.filter((p) => project.files.some((f) => f.project === p && isShown(s, f))).map((p) => {
-                const closed = s.collapsedProjects.includes(p);
-                const toggle = () => s.set({ collapsedProjects: closed ? s.collapsedProjects.filter((x) => x !== p) : [...s.collapsedProjects, p] });
-                return (
-                  <div key={p} role="group" aria-label={p}>
-                    <button type="button" className="dd" aria-expanded={!closed} onClick={toggle}
-                      style={{ ...menuItem, padding: '6px 8px', gap: 6, fontSize: fz(11.5), color: 'var(--mute)' }}>
-                      <IconChevD size={11} sw={2.4} style={{ transform: `rotate(${closed ? -90 : 0}deg)`, transition: 'transform 160ms' }} />
-                      {p}
-                    </button>
-                    {!closed && project.files.map((f, i) => {
-                      if (f.project !== p || !isShown(s, f)) return null;
-                      return (
-                        <button key={i} type="button" className="dd" role="option" aria-selected={i === s.file}
-                          onClick={() => requestFile(i)}
-                          onContextMenu={(ev) => { ev.preventDefault(); setFileMenu({ i, x: ev.clientX, y: ev.clientY }); }}
-                          style={{ ...menuItem, gap: 10, paddingLeft: 27, color: undefined, background: i === s.file ? 'var(--sel)' : 'transparent' }}>
-                          <span style={{ flexGrow: 1, display: 'flex', alignItems: 'center', gap: 6, fontSize: fz(12.5) }}>{f.name}{fileDoneShown(f) && <Done label={tx('nav.008')} />}</span>
-                          <span style={{ fontSize: fz(11.5), color: 'var(--mute)' }}>{tx('nav.011', { n: f.sheets.length })}</span>
-                          <span style={{ fontSize: fz(11.5), color: 'var(--text2)' }}>{((p) => (p ? `${p.done} / ${p.total}` : '—'))(fileProgressShown(f, s.mode))}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
-            {!noFiles && <div className="pop-sep" style={{ margin: '6px 4px' }} />}
-            {s.cloudMode
-              ? plugins.map((pl) => pl.FileMenu && <pl.FileMenu key={pl.id} close={() => s.set({ fileMenuOpen: false })} />)
-              : <>
-                <button type="button" className="dd" style={menuItem} onClick={() => s.set({ pasteOpen: true, fileMenuOpen: false })}>
-                  <IconPaste size={14} />{tx('nav.012')}
-                </button>
-                <button type="button" className="dd" style={menuItem} onClick={() => s.set({ importOpen: true, fileMenuOpen: false })}>
-                  <IconPlus size={14} />{tx('nav.013')}
-                </button>
-                <button type="button" className="dd" style={menuItem} onClick={() => s.set({ manageProjectsOpen: true, fileMenuOpen: false })}>
-                  <IconList size={14} />{tx('nav.014')}
-                </button>
-              </>}
-          </div>
-        )}
+        {menuOpen && <FileMenu />}
       </div>
       <button type="button" className="ib" aria-label={tx('nav.015')} title={tx('nav.015')} style={navBtn}
         onClick={() => s.set({ hideNav: true, fileMenuOpen: false })}>
@@ -279,12 +227,6 @@ export function FileNav({ tabW }: { tabW: number }) {
             ...(cloudFile ? [{ key: 'remove', label: tx('cloud.remove'), danger: true }] : []),
           ]}
           onPick={(k) => onTabMenu(k, tabMenu.i)} onClose={() => setTabMenu(null)} />
-      )}
-      {fileMenu && (
-        <ContextMenu x={fileMenu.x} y={fileMenu.y} label={tx('nav.022', { v1: project.files[fileMenu.i]?.name ?? '' })}
-          items={[{ key: 'move', label: tx('nav.023') }]}
-          onPick={() => { s.set({ moveTarget: { kind: 'file', index: fileMenu.i }, fileMenuOpen: false }); setFileMenu(null); }}
-          onClose={() => setFileMenu(null)} />
       )}
       {ask && (
         <ConfirmDialog zIndex={60}

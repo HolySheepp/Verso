@@ -2,7 +2,6 @@ import { tx } from '../i18n';
 import { askFileMove } from './TmMoveAsk';
 import { FadeLabel } from './FilterPanel';
 import { useScrollTabs } from './ScrollTabs';
-import { ProjectSettings } from './ProjectSettings';
 import { NO_SPEAKER, defaultSheetName, fitsCell, freeSheetName, tooLongMsg } from '../model/names';
 import { useEffect, useState } from 'react';
 import { aiAllows, showToast, useStore, type MoveTarget } from '../state/store';
@@ -20,7 +19,7 @@ import { sheetNameError } from '../model/names';
 import { NEW, ProjectPicker, nameError, picked } from './Pickers';
 import { focusOnMount } from './windowDrag';
 import { handleUndoKeys, useUndoable } from './useUndo';
-import { IconChevD, IconFile, IconFolder, IconBook, IconPenEdit, IconPlus, IconTrash, IconWinClose } from './icons';
+import { IconChevD, IconFolder, IconBook, IconPenEdit, IconPlus, IconTrash, IconWinClose } from './icons';
 
 const closeBtn: React.CSSProperties = {
   width: 34, height: 34, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 0, borderRadius: 8, color: 'var(--text2)',
@@ -161,7 +160,7 @@ type Pending =
   | { kind: 'file'; index: number }
   | { kind: 'dict'; project: string; name: string };
 
-function DeleteConfirm({ pending, onDone }: { pending: Pending; onDone(): void }) {
+export function DeleteConfirm({ pending, onDone }: { pending: Pending; onDone(): void }) {
   const project = useStore((s) => s.project)!;
   const { deleteProject, deleteFile, deleteDict } = useStore.getState();
   const run = (fn: () => void) => {
@@ -195,122 +194,27 @@ function DeleteConfirm({ pending, onDone }: { pending: Pending; onDone(): void }
     ]} />;
 }
 
-// ---- 管理專案 ----
+// ---- 編輯檔案內容（本地檔案） ----
 
-export function ManageProjectsDialog() {
-  const open = useStore((s) => s.manageProjectsOpen);
-  return open ? <ManageProjects /> : null;
-}
-
-function ManageProjects() {
+export function FileEditDialog({ fid }: { fid: string }) {
   const project = useStore((s) => s.project)!;
-  const { set, addProject } = useStore.getState();
-  const [closed, setClosed] = useState<string[]>([]);
-  const [adding, setAdding] = useState(false);
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; target: Pending } | null>(null);
-  const [renaming, setRenaming] = useState<Pending | null>(null);
-  const { renameProject, renameFile } = useStore.getState();
-  // 正在編輯的檔案：用頁簽陣列認檔案，改名、搬專案時陣列不變，所以還認得到
-  const [curSheets, setCurSheets] = useState<Sheet[] | null>(null);
-  // 點專案名稱：右邊打開這個專案的設定
-  const [curProject, setCurProject] = useState<string | null>(null);
-  const curIdx = curSheets ? project.files.findIndex((f) => f.sheets === curSheets) : -1;
+  const index = project.files.findIndex((f) => f.fid === fid);
+  const file = project.files[index];
   const [dirty, setDirty] = useState(false);
-  const [askLeave, setAskLeave] = useState<(() => void) | null>(null);
-  const guard = (fn: () => void) => { if (dirty && curIdx >= 0) setAskLeave(() => fn); else fn(); };
-  const close = () => guard(() => set({ manageProjectsOpen: false }));
-  const renameBtn = (t: Pending) => (
-    <button type="button" className="ib" title={tx('manage.021')} aria-label={tx('manage.021')} style={actBtn} onClick={() => setRenaming(t)}><IconPenEdit size={13} sw={2.2} /></button>
-  );
-  const toggle = (p: string) => setClosed(closed.includes(p) ? closed.filter((x) => x !== p) : [...closed, p]);
-
-  const fileActions = (i: number) => <>
-    {renameBtn({ kind: 'file', index: i })}
-    <button type="button" className="ib" title={tx('manage.022')} aria-label={tx('manage.022')} style={actBtn} onClick={() => set({ moveTarget: { kind: 'file', index: i } })}><IconFolder size={13} /></button>
-    <button type="button" className="ib" title={tx('manage.011')} aria-label={tx('manage.023')} style={actBtn} onClick={() => setPending({ kind: 'file', index: i })}><IconTrash size={13} /></button>
-  </>;
-
+  const [askLeave, setAskLeave] = useState(false);
+  const leave = () => useStore.setState({ filingDialog: null });
+  if (!file) return null;
   return (
     <div className="scrim" style={{ zIndex: 45 }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="verso-mp-title" className="dialog"
-        style={{ width: 1080, height: 680, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
-        <Header id="verso-mp-title" title={tx('manage.024')} onClose={close} />
-        <div style={{ flexGrow: 1, minHeight: 0, display: 'flex' }}>
-        <div style={{ width: 280, flexShrink: 0, display: 'flex', flexDirection: 'column', borderRight: '1px solid var(--line)' }}>
-        <div style={{ display: 'flex', padding: '12px 14px 4px' }}>
-          <button type="button" className="btn btn-ghost" onClick={() => setAdding(true)} style={ghostBtn}><IconPlus size={13} sw={2.2} />{tx('manage.025')}</button>
-        </div>
-        <div style={{ flexGrow: 1, minHeight: 0, overflowY: 'auto', padding: '6px 10px 14px' }}>
-          {adding && <NameInput placeholder={tx('manage.026')} error={(v) => nameError('project', NEW, v, project.projects)}
-            onDone={(n) => { setAdding(false); if (n) { addProject(n); commit(); } }} />}
-          {project.projects.map((p) => {
-            const isOpen = !closed.includes(p);
-            const files = project.files.map((f, i) => ({ f, i })).filter((x) => x.f.project === p && !x.f.cloud);
-            return (
-              <div key={p}>
-                <TreeRow depth={0} label={p} extra={files.length ? tx('manage.027', { length: files.length }) : ''} open={isOpen} onToggle={() => toggle(p)}
-                  selected={curProject === p} onClick={() => guard(() => { setDirty(false); setCurSheets(null); setCurProject(p); })}
-                  onRename={p === SHARED ? undefined : () => setRenaming({ kind: 'project', name: p })}
-                  rename={renaming?.kind === 'project' && renaming.name === p ? {
-                    // 只改大小寫不算跟自己重名
-                    error: (v) => nameError('project', NEW, v, project.projects.filter((x) => x !== p)),
-                    onDone: (n) => { setRenaming(null); if (n && n !== p) void aiAllows().then((ok) => { if (!ok) return; renameProject(p, n); setClosed(closed.map((x) => (x === p ? n : x))); commitNow(); }); },
-                  } : undefined}
-                  icon={<IconFolder size={14} stroke="var(--mute)" />}
-                  onMenu={p === SHARED ? undefined : (ev) => setMenu({ x: ev.clientX, y: ev.clientY, target: { kind: 'project', name: p } })}
-                  actions={p !== SHARED && <>
-                    {renameBtn({ kind: 'project', name: p })}
-                    <button type="button" className="ib" title={tx('manage.011')} aria-label={tx('manage.028', { p })} style={actBtn} onClick={() => setPending({ kind: 'project', name: p })}><IconTrash size={13} /></button>
-                  </>} />
-                {isOpen && files.map(({ f, i }) => (
-                  <TreeRow key={i} depth={1} label={f.name} icon={<IconFile size={13} stroke="var(--mute)" />}
-                    selected={i === curIdx} onClick={() => { if (i !== curIdx) guard(() => { setDirty(false); setCurProject(null); setCurSheets(f.sheets); }); }}
-                    onRename={() => setRenaming({ kind: 'file', index: i })}
-                    rename={renaming?.kind === 'file' && renaming.index === i ? {
-                      error: (v) => nameError('file', NEW, v, files.filter((x) => x.i !== i).map((x) => x.f.name)),
-                      onDone: (n) => { setRenaming(null); if (n && n !== f.name) { renameFile(i, n); commit(); } },
-                    } : undefined}
-                    onMenu={(ev) => setMenu({ x: ev.clientX, y: ev.clientY, target: { kind: 'file', index: i } })}
-                    actions={fileActions(i)} />
-                ))}
-              </div>
-            );
-          })}
-        </div>
-        </div>
-        <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          {curProject && project.projects.includes(curProject) && curIdx < 0
-            ? <ProjectSettings key={curProject} name={curProject} />
-            : curIdx < 0
-            ? <div className="empty" style={{ margin: 20, flexGrow: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{tx('manage.029')}</div>
-            : <FileEditor key={project.files[curIdx].fid ?? project.files[curIdx].project + '/' + project.files[curIdx].name} file={project.files[curIdx]} index={curIdx}
-                onDirty={setDirty} onSaved={(sheets) => { setCurSheets(sheets); setDirty(false); }} />}
-        </div>
-        </div>
+      <div role="dialog" aria-modal="true" aria-labelledby="verso-fe-title" className="dialog"
+        style={{ width: 960, height: 680, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
+        <Header id="verso-fe-title" title={tx('filing.editContent')} onClose={() => (dirty ? setAskLeave(true) : leave())} />
+        <FileEditor file={file} index={index} onDirty={setDirty} onSaved={() => setDirty(false)} />
       </div>
       {askLeave && (
         <ConfirmDialog zIndex={58} title={tx('manage.030')} body={tx('manage.031')}
-          choices={[
-            { label: tx('manage.007'), onClick: () => setAskLeave(null) },
-            { label: tx('manage.032'), danger: true, onClick: () => { const fn = askLeave; setAskLeave(null); setDirty(false); fn(); } },
-          ]} />
+          choices={[{ label: tx('manage.007'), onClick: () => setAskLeave(false) }, { label: tx('manage.032'), danger: true, onClick: leave }]} />
       )}
-      {menu && (
-        <ContextMenu x={menu.x} y={menu.y} label={tx('manage.033')}
-          items={menu.target.kind === 'file'
-            ? [{ key: 'rename', label: tx('manage.021') }, { key: 'move', label: tx('manage.022') }, { key: 'delete', label: tx('manage.011'), danger: true }]
-            : [{ key: 'rename', label: tx('manage.021') }, { key: 'delete', label: tx('manage.011'), danger: true }]}
-          onClose={() => setMenu(null)}
-          onPick={(k) => {
-            const t = menu.target;
-            setMenu(null);
-            if (k === 'rename') setRenaming(t);
-            if (k === 'move' && t.kind === 'file') set({ moveTarget: { kind: 'file', index: t.index } });
-            if (k === 'delete') setPending(t);
-          }} />
-      )}
-      {pending && <DeleteConfirm pending={pending} onDone={() => setPending(null)} />}
     </div>
   );
 }

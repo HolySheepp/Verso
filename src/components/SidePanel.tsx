@@ -14,7 +14,8 @@ import { TextMarks } from './TextMarks';
 import { useSearchCtx } from '../state/useSearchCtx';
 import { AdvOptions, SearchModeSwitch } from './AdvSearch';
 import { FunnelIcon, StateBox } from './FilterPanel';
-import { dictCtxOf, resetMyDicts, toggleMyDict } from '../state/filing';
+import { shownName } from '../model/filing';
+import { dictCtxOf, filingOf, resetMyDicts, toggleMyDict } from '../state/filing';
 import { currentOf, hitSrc, skillHits, shownSrc, currentProjectOf, searchHit, useStore, useStorePick, type SideTab, currentFileStd, isShown, ensureUserName } from '../state/store';
 import { CommentsPanel } from './comments/CommentsPanel';
 import { CompactCtx, compactCard, shrink } from './compact';
@@ -267,7 +268,7 @@ function searchAll(files: FileDoc[], q: string, scope: Scope | 'filter', at: { f
         if (pass && !pass(i)) return;
         if (!test(e)) return;
         const src = shownSrc(e);
-        hits.push({ f, sh, i, where: `${file.project} · ${file.name} · ${sheet.name} · #${e.id || i + 1}`, src, tgt: e.tgt || tx('side.026'), rank: q.startsWith('#') ? bestRank([e.id], q.slice(1)) : bestRank([src, e.tgt, e.id], q) });
+        hits.push({ f, sh, i, where: `${file.project} · ${shownName(filingOf(st, file), file)} · ${sheet.name} · #${e.id || i + 1}`, src, tgt: e.tgt || tx('side.026'), rank: q.startsWith('#') ? bestRank([e.id], q.slice(1)) : bestRank([src, e.tgt, e.id], q) });
       });
     });
   });
