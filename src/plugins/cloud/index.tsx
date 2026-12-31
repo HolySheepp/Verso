@@ -15,7 +15,6 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Select } from '../../components/Select';
 import { Preview, type DraftSheet } from '../../components/ImportDialog';
 import { useScrollTabs } from '../../components/ScrollTabs';
-import { dragWindow } from '../../components/windowDrag';
 import { IconFolder, IconList, IconPlus, IconRefresh, IconWinClose } from '../../components/icons';
 import { flushDicts, removeDicts, watchDicts } from './dicts';
 import { leaveProjects, writePresets } from './projects';
@@ -167,8 +166,8 @@ function CloudFileMenu({ close }: { close(): void }) {
 
 function Shell({ title, width, height, onClose, children, footer }: { title: string; width: number; height?: number; onClose(): void; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
-    <div className="scrim" style={{ zIndex: 45 }} onMouseDown={dragWindow}>
-      <div role="dialog" aria-modal="true" aria-labelledby="verso-cloud-title" className="dialog"
+    <div className="scrim" style={{ zIndex: 45 }}>
+      <div key={width} role="dialog" aria-modal="true" aria-labelledby="verso-cloud-title" className="dialog"
         style={{ width, height, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
         <div style={{ height: 52, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px 0 20px', borderBottom: '1px solid var(--line)' }}>
           <h2 id="verso-cloud-title" style={{ margin: 0, fontSize: fz(15), fontWeight: 600 }}>{title}</h2>
@@ -197,7 +196,7 @@ function versoFields(rows: string[][]): FieldMap | null {
 
 /** 必選的欄位（可以是空的）；譯文不選就在原文右邊插入一欄 */
 /** 一定要選的欄位；備註欄可以不選（不選時備註、留言只存在 Verso 資料表，不寫進 Google 表） */
-const REQUIRED: ColKey[] = ['id', 'speaker', 'src'];
+const REQUIRED: ColKey[] = ['id', 'src'];
 
 /** removedTab：這個頁簽之前被移除了（true 維持移除，false 這次恢復）；restore：這次要恢復的條目（ID 第幾個） */
 interface Draft extends DraftSheet { gid: number; extras: { name: string; col: number }[]; removedTab?: boolean; restore: string[] }
@@ -352,7 +351,8 @@ function SetupDialog({ sid0, gid0 }: { sid0?: string; gid0?: number }) {
   const problem = (d: Draft): string => {
     const lack = REQUIRED.filter((k) => !d.fields[k]);
     if (lack.length) return tx('cloud.needFields', { name: d.name, fields: lack.map((k) => COLS.find((c) => c.key === k)!.label).join(tx('common.sep')) });
-    const r = checkColumns(fieldsToColumns(d.rows, d.fields));
+    // 存的時候每一欄都用同一段列（見 wholeColumns），檢查也照那樣，不會因為某一欄結尾是空的就說行數不一致
+    const r = checkColumns(fieldsToColumns(d.rows, wholeColumns(d.rows, d.fields).fields));
     return r.ok ? '' : tx('common.sheetError', { name: d.name, msg: r.msg });
   };
   const error = used.map(problem).find(Boolean) ?? (used.length ? '' : tx('cloud.noTabs'));

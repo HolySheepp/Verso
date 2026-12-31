@@ -132,6 +132,8 @@ export type MoveTarget = { kind: 'file'; index: number } | { kind: 'dict'; proje
 export interface TermDraft {
   id: string | null;
   term: string; en: string; note: string; dict: string; proj: string;
+  /** 編輯的是別的視窗裡還沒儲存的一列（管理字典、貼入字典）：儲存、刪除交回那個視窗；fixed：不能換字典 */
+  local?: { save(d: { term: string; en: string; note: string; proj: string; dict: string }): void; remove(): void; fixed?: boolean };
 }
 
 const selKey = (f: number, sh: number) => f + ':' + sh;

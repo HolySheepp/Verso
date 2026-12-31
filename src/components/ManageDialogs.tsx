@@ -9,7 +9,7 @@ import { aiAllows, showToast, useStore, type MoveTarget } from '../state/store';
 import { entryFits } from '../model/cellLimit';
 import { requestAutosave, saveNow } from '../state/saver';
 import { SHARED, type Entry, type FileDoc, type Sheet } from '../model/types';
-import { COLS, COLS_GRID, alignGrow, appendNote, checkColumns, fitsRows, newUid, pasteColumns, type Col, type Columns } from '../model/paste';
+import { COLS, COLS_GRID, alignGrow, appendNote, checkColumns, deleteRowsAll, fitsRows, insertRowAll, newUid, pasteColumns, setRowAll, type Col, type Columns } from '../model/paste';
 import { fz } from '../model/fonts';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu } from './ContextMenu';
@@ -18,7 +18,7 @@ import { DictGear, SkipInsertButton } from './TermDialog';
 import { RenameInput } from './RenameInput';
 import { sheetNameError } from '../model/names';
 import { NEW, ProjectPicker, nameError, picked } from './Pickers';
-import { dragWindow, focusOnMount } from './windowDrag';
+import { focusOnMount } from './windowDrag';
 import { handleUndoKeys, useUndoable } from './useUndo';
 import { IconChevD, IconFile, IconFolder, IconBook, IconPenEdit, IconPlus, IconTrash, IconWinClose } from './icons';
 
@@ -63,20 +63,20 @@ function TreeRow({ depth, icon, label, extra, selected, open, onToggle, onClick,
 }) {
   if (rename) {
     return (
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, padding: `0 6px 0 ${6 + depth * 20}px` }}>
-        <span style={{ width: 20, flexShrink: 0 }} />
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, padding: `0 6px 0 ${6 + depth * 28}px` }}>
+        {!depth && <span style={{ width: 20, flexShrink: 0 }} />}
         <div style={{ flexGrow: 1, minWidth: 0 }}><NameInput initial={label} placeholder={tx('manage.002')} error={rename.error} onDone={rename.onDone} /></div>
       </div>
     );
   }
   return (
     <div className="tree-row dd" onContextMenu={onMenu ? (ev) => { ev.preventDefault(); onMenu(ev); } : undefined}
-      style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 32, padding: `0 6px 0 ${6 + depth * 20}px`, borderRadius: 6, background: selected ? 'var(--sel)' : 'transparent' }}>
+      style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 32, padding: `0 6px 0 ${6 + depth * 28}px`, borderRadius: 6, background: selected ? 'var(--sel)' : 'transparent' }}>
       {onToggle
         ? <button type="button" className="ib" aria-expanded={open} aria-label={(open ? tx('manage.003') : tx('manage.004')) + label} onClick={onToggle} style={{ ...actBtn, width: 20, height: 20 }}>
             <IconChevD size={11} sw={2.4} style={{ transform: `rotate(${open ? 0 : -90}deg)`, transition: 'transform 160ms' }} />
           </button>
-        : <span style={{ width: 20, flexShrink: 0 }} />}
+        : depth ? null : <span style={{ width: 20, flexShrink: 0 }} />}
       {icon}
       <button type="button" onClick={onClick ?? onToggle} onDoubleClick={onRename}
         style={{ flexGrow: 1, minWidth: 0, height: 30, display: 'flex', alignItems: 'center', gap: 8, padding: 0, background: 'transparent', border: 0, color: 'var(--text)', textAlign: 'left', cursor: 'pointer' }}>
@@ -136,7 +136,7 @@ function MoveForm({ target }: { target: MoveTarget }) {
     askFileMove(project.files[target.index]?.fid, from, to, () => { moveFile(target.index, to); commit(); });
   };
   return (
-    <div className="scrim" style={{ zIndex: 55 }} onMouseDown={dragWindow}>
+    <div className="scrim" style={{ zIndex: 55 }}>
       <div role="dialog" aria-modal="true" aria-labelledby="verso-move-title" className="dialog" style={{ width: 400, boxShadow: '0 24px 64px rgba(0,0,0,0.45)' }}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') ok(); }}>
         <Header id="verso-move-title" title={tx('manage.005', { name })} onClose={close} />
@@ -232,7 +232,7 @@ function ManageProjects() {
   </>;
 
   return (
-    <div className="scrim" style={{ zIndex: 45 }} onMouseDown={dragWindow}>
+    <div className="scrim" style={{ zIndex: 45 }}>
       <div role="dialog" aria-modal="true" aria-labelledby="verso-mp-title" className="dialog"
         style={{ width: 1080, height: 680, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
         <Header id="verso-mp-title" title={tx('manage.024')} onClose={close} />
@@ -516,6 +516,26 @@ function ManageDicts() {
   };
   const spread = (from: keyof EditCols, values: string[][], start?: number) =>
     cols.commit({ ...cols.current.current, ...pasteColumns(EDIT_KEYS, from, values, cols.current.current, start) });
+  // 同一列的原文、譯文、備註是同一條：刪除、插入都整列一起
+  const rowOps = {
+    remove: (rows: number[]) => cols.commit(deleteRowsAll(cols.current.current, rows)),
+    insert: (after: number) => cols.commit(insertRowAll(cols.current.current, after)),
+  };
+  /** 右鍵「編輯」：打開編輯詞條的視窗；改的是這裡還沒儲存的內容，換到別本字典才直接搬過去 */
+  const editRow = (i: number) => {
+    if (!cur) return;
+    const at = cols.current.current;
+    const from = cur;
+    set({ termDraft: { id: null, term: at.term?.rows[i] ?? '', en: at.en?.rows[i] ?? '', note: at.note?.rows[i] ?? '', proj: from.project, dict: from.name, local: {
+      save: (d) => {
+        if (d.proj === from.project && d.dict === from.name) { cols.commit(setRowAll(cols.current.current, i, { term: d.term, en: d.en, note: d.note })); return; }
+        useStore.getState().addTerms(d.proj, d.dict, [[d.term, d.en, d.note]]);
+        rowOps.remove([i]);
+        commit();
+      },
+      remove: () => rowOps.remove([i]),
+    } } });
+  };
   // 清除這本字典裡重複的詞條（原文、譯文、備註都一樣），留第一筆；跟其他修改一樣按儲存才生效，可以 Ctrl+Z
   const dedupe = () => {
     const c = cols.current.current;
@@ -535,7 +555,7 @@ function ManageDicts() {
   };
 
   return (
-    <div className="scrim" style={{ zIndex: 45 }} onMouseDown={dragWindow}
+    <div className="scrim" style={{ zIndex: 45 }}
       onKeyDown={(ev) => handleUndoKeys(ev, () => { if (cols.undo()) setSelRow(null); }, () => { if (cols.redo()) setSelRow(null); })}>
       <div role="dialog" aria-modal="true" aria-labelledby="verso-md-title" className="dialog"
         style={{ width: 960, height: 640, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
@@ -601,6 +621,7 @@ function ManageDicts() {
                     // 各欄補到一樣長、結尾多一行空白；一起捲動，打開時在最下面
                     <PasteBox key={cur.project + '/' + cur.name + k} label={EDIT_LABELS[k]} col={cols.value[k]} minRows={dictTail}
                       skip={k === 'term' ? 'src' : k === 'en' ? 'tgt' : undefined} skipSrc={k === 'en' ? cols.value.term : undefined}
+                      rowOps={rowOps} onEditRow={editRow}
                       onChange={(c) => cols.commit({ ...cols.current.current, ...alignGrow(cols.current.current, k, c) })} onPaste={(v, st) => spread(k, v, st)}
                       selected={selRow?.key === k ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: k, sel })} />
                   ))}

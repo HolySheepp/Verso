@@ -103,6 +103,14 @@ textarea[data-hist="1"]:focus{border-color:var(--accent) !important}
 .sec-label{font-size:calc(var(--ui-scale,1) * 11.5px);font-weight:600;letter-spacing:1px;color:var(--text2)}
 .scrim{position:absolute;inset:0;background:var(--scrim);display:flex;align-items:center;justify-content:center}
 .dialog{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line4);border-radius:14px;overflow:hidden}
+/* 懸浮視窗：手動改過大小後，放不下的內容可以捲動 */
+.dialog[data-sized]{overflow:auto}
+.term-box{max-height:220px}
+.dialog[data-sized] .term-box{max-height:none;flex:1 1 84px}
+html[data-resize=ew],html[data-resize=ew] *{cursor:ew-resize !important}
+html[data-resize=ns],html[data-resize=ns] *{cursor:ns-resize !important}
+html[data-resize=nwse],html[data-resize=nwse] *{cursor:nwse-resize !important}
+html[data-resize=nesw],html[data-resize=nesw] *{cursor:nesw-resize !important}
 .seg-group{display:flex;gap:2px;padding:3px;background:var(--bg0);border:1px solid var(--line);border-radius:8px}
 .side-hb{width:28px;height:28px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:6px;color:var(--mute)}
 .no-scrollbar{scrollbar-width:none}

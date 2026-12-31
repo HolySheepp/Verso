@@ -9,7 +9,6 @@ import { leaveFile } from '../state/saver';
 import { NEW, ProjectPicker, nameError, picked } from './Pickers';
 import { RenameInput } from './RenameInput';
 import { ContextMenu } from './ContextMenu';
-import { dragWindow } from './windowDrag';
 import { IconWinClose } from './icons';
 import { fz } from '../model/fonts';
 import { sheetNameError } from '../model/names';
@@ -48,6 +47,8 @@ export function ImportDialog() {
   const [cur, setCur] = useState(0);
   const [renaming, setRenaming] = useState<number | null>(null);
   const [tabMenu, setTabMenu] = useState<{ i: number; x: number; y: number } | null>(null);
+  // 欄位按鈕的順序（可以拖動）；其他欄位的列照第一個設定的欄位
+  const [order, setOrder] = useState<string[]>(() => COLS.map((c) => c.key as string));
   const picker = useRef<HTMLInputElement>(null);
   // 頁簽列：滾輪左右捲動，放不下時兩邊淡出
   const tabsScroll = useScrollTabs();
@@ -89,7 +90,7 @@ export function ImportDialog() {
   }
 
   const shell = (title: string, width: number, height: number | undefined, body: React.ReactNode, footer?: React.ReactNode) => (
-    <div className="scrim" style={{ zIndex: 45 }} onMouseDown={dragWindow}>
+    <div className="scrim" style={{ zIndex: 45 }}>
       <div role="dialog" aria-modal="true" aria-labelledby="verso-import-title" className="dialog"
         style={{ width, height, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
         <div style={{ height: 52, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px 0 20px', borderBottom: '1px solid var(--line)' }}>
@@ -243,7 +244,7 @@ export function ImportDialog() {
           );
         })}
       </div>
-      {sheet && <Preview key={sheet.id} sheet={sheet} onFields={(fields) => patch(cur, { fields })} />}
+      {sheet && <Preview key={sheet.id} sheet={sheet} order={order} onOrder={setOrder} onFields={(fields) => patch(cur, { fields })} />}
       {tabMenu && (
         <ContextMenu x={tabMenu.x} y={tabMenu.y} label={tx('import.019', { v1: sheets[tabMenu.i]?.name ?? '' })}
           items={[
@@ -471,7 +472,8 @@ export function Preview({ sheet, onFields, extras, onExtras, removed, onToggleRo
       const g = next[o];
       if (o === k || !g || g.col !== f.col) return;
       const taken = new Set(f.rows);
-      const rest = g.rows.filter((r) => !taken.has(r));
+      // 有當標準的欄位時每一欄的列都一樣，不留一部分
+      const rest = onOrder ? [] : g.rows.filter((r) => !taken.has(r));
       next[o] = rest.length ? { col: g.col, rows: rest } : null;
     });
     return next;
@@ -495,9 +497,12 @@ export function Preview({ sheet, onFields, extras, onExtras, removed, onToggleRo
       if (typeof f === 'string') { if (cols.length === 1) { setMsg(f); return; } continue; }
       // 已經有第一個設定的欄位：列的範圍跟它一樣；篩選掉的列不算
       const sel = onOrder && firstSet && fk !== firstKey ? { col, rows: firstSet.rows } : f;
-      const kept = sel.rows.filter(shownRow);
+      // 照第一個欄位的列原封不動套用（那幾列在這一欄是空的也一樣），不再篩一次
+      const kept = sel === f ? sel.rows.filter(shownRow) : sel.rows;
       if (!kept.length) continue;
       next = put(next, fk, { col: sel.col, rows: kept });
+      // 重選了當標準的第一個欄位：其他欄位的列也跟著換
+      if (onOrder && fk === firstKey) (Object.keys(next) as ColKey[]).forEach((o) => { const g = next[o]; if (o !== fk && g) next = { ...next, [o]: { ...g, rows: kept } }; });
       if (!firstKey && !firstRef.current) firstRef.current = fk;
     }
     if (next !== fields) onFields(next);

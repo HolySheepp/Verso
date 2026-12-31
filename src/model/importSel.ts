@@ -59,6 +59,8 @@ export function fieldLabel(f: FieldSel, max = 2): string {
   return runs.length > max ? runs.slice(0, max).join(tx('common.sep')) + '…' : runs.join(tx('common.sep'));
 }
 
+const sameRows = (a: number[], b: number[]) => a === b || (a.length === b.length && a.every((r, i) => r === b[i]));
+
 /** 照指定的範圍取出各欄，接著就能用手動貼入的檢查與轉換 */
 export function fieldsToColumns(rows: string[][], fields: FieldMap): Columns {
   const out = emptyColumns();
@@ -66,6 +68,15 @@ export function fieldsToColumns(rows: string[][], fields: FieldMap): Columns {
     const f = fields[k];
     if (f) out[k] = toCol(fieldValues(rows, f));
   });
+  // 跟原文選同一段列的欄：行數跟著原文（結尾原文空白、只有這一欄有字的列不是條目），不會變成行數不一致
+  const src = fields.src, base = out.src?.rows.length ?? 0;
+  if (src && base) {
+    (Object.keys(out) as ColKey[]).forEach((k) => {
+      const f = fields[k], c = out[k];
+      if (k === 'src' || !f || !c || c.rows.length <= base || !sameRows(f.rows, src.rows)) return;
+      out[k] = { ...c, rows: c.rows.slice(0, base), extra: c.extra + c.rows.length - base };
+    });
+  }
   return out;
 }
 

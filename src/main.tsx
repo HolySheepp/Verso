@@ -16,6 +16,10 @@ import { useStore } from './state/store';
 import { startApp } from './state/saver';
 import { applyLang } from './i18n/lang';
 import { tx } from './i18n';
+import { initFloatingWindows } from './components/windowDrag';
+
+// 懸浮視窗：拖上緣移動、拖邊緣改大小
+initFloatingWindows();
 
 // 介面語言：一開始就套用上次的語言（啟動畫面的字也要對）
 applyLang(useStore.getState().uiLang);

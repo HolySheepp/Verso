@@ -120,6 +120,7 @@ export function Shortcuts() {
       // 對話框開著時只處理 Esc 關閉設定與詞條視窗；貼入視窗怕內容遺失，不用 Esc 關
       if (s.settingsOpen || s.termDraft || s.pasteOpen || s.srcUpdate !== null || s.recoveryAsk || s.importOpen || s.dictPasteOpen || s.manageProjectsOpen || s.manageDictsOpen || s.moveTarget || s.lengthDialog) {
         if (ev.key === 'Escape' && s.moveTarget) { ev.preventDefault(); s.set({ moveTarget: null }); return; }
+        if (ev.key === 'Escape' && s.termDraft && !s.settingsOpen) { ev.preventDefault(); s.set({ termDraft: null }); return; }
         if (ev.key === 'Escape' && s.lengthDialog) { ev.preventDefault(); s.set({ lengthDialog: null }); return; }
         // 管理專案、管理字典裡可能有還沒存的修改，不用 Esc 關
         if (ev.key === 'Escape' && !s.pasteOpen && !s.importOpen && !s.dictPasteOpen && !s.manageDictsOpen && !s.manageProjectsOpen) {

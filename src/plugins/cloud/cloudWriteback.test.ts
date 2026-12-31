@@ -272,4 +272,19 @@ describe('雲端寫回後重讀', () => {
     a = await boot(null);
     expect(a.ents().map((e) => e.skipCheck)).toEqual([false, false, true, false]);
   });
+
+  it('沒選發話者：照常讀寫，發話者留空，也不寫到別的欄', async () => {
+    fsFiles.clear();
+    const a = await boot([['a', '', 'SA', 'ta', ''], ['b', '', 'SB', 'tb', '']]);
+    const conf = a.useCloud.getState().cfg.sheets[0];
+    const tabs = conf.tabs.map((t) => ({ ...t, fields: { ...t.fields, speaker: null } }));
+    a.useCloud.setState({ cfg: { ...a.useCloud.getState().cfg, sheets: [{ ...conf, tabs }] } });
+    a.G()[1][1] = '不要動';
+    await a.sync.refreshAll(true, SID);
+    a.patch(a.ents()[0].uid, (x) => ({ ...x, tgt: '新譯文', mark: 'doubt' }));
+    await a.sync.flush(SID, true);
+    await a.sync.refreshAll(true, SID);
+    expect(a.ents().map((e) => [e.id, e.speaker, e.tgt, e.mark])).toEqual([['a', '無', '新譯文', 'doubt'], ['b', '無', 'tb', '']]);
+    expect(a.G()[1].slice(0, 4)).toEqual(['a', '不要動', 'SA', '新譯文']);
+  });
 });

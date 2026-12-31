@@ -6,7 +6,6 @@ import { measure, textWidth } from '../model/measure';
 import { MAX_PT, MIN_PT, fontStack, fz, ptToPx, pushRecent } from '../model/fonts';
 import { FontSelect } from './FontSelect';
 import { Select } from './Select';
-import { dragWindow } from './windowDrag';
 import { IconTrash, IconWinClose } from './icons';
 
 type Way = 'params' | 'cjk' | 'visual';
@@ -119,7 +118,7 @@ function LengthForm({ target }: { target: 'file' | 'entry' }) {
   );
 
   return (
-    <div className="scrim" style={{ zIndex: 50 }} onMouseDown={dragWindow}>
+    <div className="scrim" style={{ zIndex: 50 }}>
       <div role="dialog" aria-modal="true" aria-labelledby="verso-len-title" className="dialog"
         style={{ width: 640, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
         <div style={{ height: 52, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px 0 20px', borderBottom: '1px solid var(--line)' }}>

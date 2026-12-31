@@ -121,6 +121,40 @@ export const deleteRows = (c: Col, idx: number[]): Col => {
 export const insertRow = (c: Col, at: number): Col =>
   withIds(c, [...c.rows.slice(0, at + 1), '', ...c.rows.slice(at + 1)], c.ids && [...c.ids.slice(0, at + 1), null, ...c.ids.slice(at + 1)]);
 
+/** 各欄同一列是同一條時：整列一起刪（刪光的欄變回沒貼） */
+export function deleteRowsAll<K extends string>(cols: Record<K, Col | null>, idx: number[]): Record<K, Col | null> {
+  const out = { ...cols };
+  for (const k of Object.keys(cols) as K[]) { const c = cols[k]; if (c) { const n = deleteRows(c, idx); out[k] = n.rows.length ? n : null; } }
+  return out;
+}
+
+/** 各欄同一列是同一條時：在第 at 列後面整列插入空白（比較短的欄先補到一樣長） */
+export function insertRowAll<K extends string>(cols: Record<K, Col | null>, at: number): Record<K, Col | null> {
+  const out = { ...cols };
+  for (const k of Object.keys(cols) as K[]) {
+    const c = cols[k];
+    if (!c) continue;
+    const add = Math.max(0, at + 1 - c.rows.length);
+    out[k] = insertRow(add ? { ...c, rows: [...c.rows, ...Array<string>(add).fill('')], ids: c.ids && [...c.ids, ...Array<null>(add).fill(null)] } : c, at);
+  }
+  return out;
+}
+
+/** 改一列的各欄內容（還沒貼的欄、超出的列先補空白） */
+export function setRowAll<K extends string>(cols: Record<K, Col | null>, at: number, v: Record<K, string>): Record<K, Col | null> {
+  const out = { ...cols };
+  const n = Math.max(at + 1, ...(Object.keys(cols) as K[]).map((k) => cols[k]?.rows.length ?? 0));
+  for (const k of Object.keys(v) as K[]) {
+    const c = cols[k];
+    if (!c && !v[k]) continue;
+    const rows = [...(c?.rows ?? [])];
+    while (rows.length < n) rows.push('');
+    rows[at] = v[k];
+    out[k] = { ...(c ?? { extra: 0 }), rows };
+  }
+  return out;
+}
+
 /**
  * 某一欄在結尾補上的空白行打了字（變得比其他欄長）：其他已經有內容的欄補空白行到一樣長，條目才對得齊。
  * 回傳要覆蓋的欄

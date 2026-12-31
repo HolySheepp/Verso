@@ -19,7 +19,6 @@ import {
 } from '../state/tm';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Select } from './Select';
-import { dragWindow } from './windowDrag';
 import { IconArrowR, IconChevD, IconGear, IconList, IconPenEdit, IconPlus, IconSearch, IconTrash, IconUndo, IconUse, IconWarn, IconWinClose } from './icons';
 
 const iconBtn: React.CSSProperties = {
@@ -338,7 +337,7 @@ export function TmBlock() {
 
 function Shell({ title, onClose, width = 560, children }: { title: string; onClose(): void; width?: number; children: React.ReactNode }) {
   return (
-    <div className="scrim" style={{ zIndex: 45 }} onMouseDown={dragWindow}>
+    <div className="scrim" style={{ zIndex: 45 }}>
       <div role="dialog" aria-modal="true" aria-label={title} className="dialog"
         style={{ width, height: 640, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
         <div style={{ height: 52, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px 0 20px', borderBottom: '1px solid var(--line)' }}>

@@ -10,7 +10,6 @@ import { nameError } from '../../components/Pickers';
 import { NEW } from '../../components/Pickers';
 import { Select } from '../../components/Select';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { dragWindow } from '../../components/windowDrag';
 import { IconWinClose } from '../../components/icons';
 import { showToast, useStore } from '../../state/store';
 import { allSheets, useCloud } from './config';
@@ -95,7 +94,7 @@ export function ProjectsDialog() {
   void files;
 
   return (
-    <div className="scrim" style={{ zIndex: 45 }} onMouseDown={dragWindow}>
+    <div className="scrim" style={{ zIndex: 45 }}>
       <div role="dialog" aria-modal="true" aria-labelledby="verso-cloud-proj" className="dialog"
         style={{ width: 760, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
         <div style={{ height: 52, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px 0 20px', borderBottom: '1px solid var(--line)' }}>

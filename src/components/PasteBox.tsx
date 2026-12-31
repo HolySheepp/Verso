@@ -36,6 +36,13 @@ interface Props {
   /** 字典的原文／譯文欄：可以放略過文字的方框；skipSrc 是譯文欄旁邊的原文欄（對應原文第幾個方框） */
   skip?: SkipSide;
   skipSrc?: Col | null;
+  /**
+   * 同一列的各欄是同一條（字典的原文、譯文、備註）：刪除、插入行時交給外層整列一起做；
+   * 選整欄刪除時只清空這一欄的內容，行數不變
+   */
+  rowOps?: { remove(rows: number[]): void; insert(after: number): void };
+  /** 右鍵「編輯」交給外層（打開編輯詞條的視窗）；沒給時跟雙擊一樣直接在那一行編輯 */
+  onEditRow?(row: number): void;
   /** 一打開就捲到最下面（放在 PasteGrid 裡時由 PasteGrid 決定） */
   atBottom?: boolean;
 }
@@ -50,7 +57,7 @@ const PAD = 7;
  */
 const ROW_H = 25;
 
-interface Grid { top: number; h: number; atBottom: boolean; toBottom(): void; strips: Set<HTMLDivElement>; follow(el: HTMLDivElement): void }
+interface Grid { top: number; h: number; atBottom: boolean; toBottom(): void; strips: Set<HTMLDivElement>; follow(el: HTMLDivElement): void; /** 捲到看得到第幾行 */ reveal(row: number): void }
 const GridCtx = createContext<Grid | null>(null);
 
 /**
@@ -78,7 +85,14 @@ export function PasteGrid({ columns, atBottom = false, style, children }: { colu
   };
   // 拖了某一欄的捲動條：整個捲動區跟著捲（其他欄的捲動條再跟著捲動區）
   const follow = (s: HTMLDivElement) => { const el = ref.current; if (el && Math.abs(el.scrollTop - s.scrollTop) > 1) el.scrollTop = s.scrollTop; };
-  const ctx = useMemo<Grid>(() => ({ top: view.top, h: view.h, atBottom, toBottom, strips, follow }), [view, atBottom]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reveal = (row: number) => {
+    const el = ref.current;
+    if (!el) return;
+    const y = HEAD + PAD + row * ROW_H;
+    if (y - HEAD < el.scrollTop) el.scrollTop = y - HEAD;
+    else if (y + ROW_H + PAD > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW_H + PAD - el.clientHeight;
+  };
+  const ctx = useMemo<Grid>(() => ({ top: view.top, h: view.h, atBottom, toBottom, strips, follow, reveal }), [view, atBottom]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div style={{ ...style, minHeight: 0, overflowX: 'auto', overflowY: 'hidden', display: 'flex' }}>
       <div ref={ref} className="no-scrollbar" onScroll={onScroll}
@@ -102,6 +116,9 @@ const trimBlank = (c: Col, keep: number): Col | null => {
 /** 一次只畫畫面附近的行（上下各多畫一些），其他的用空白撐住高度：幾萬行時也不卡 */
 const OVERSCAN = 30;
 
+/** 各方框接收鍵盤的文字框 → 選那一欄的某一行（左右鍵換欄用） */
+const sinks = new WeakMap<Element, (row: number) => void>();
+
 const range = (a: number, b: number) => Array.from({ length: Math.abs(b - a) + 1 }, (_, k) => Math.min(a, b) + k);
 
 /** 複製成試算表的格式：有換行、Tab 或引號的格子加上引號 */
@@ -117,9 +134,9 @@ const toTsv = (rows: string[]) => rows.map((r) => (/[\n\t"]/.test(r) ? `"${r.rep
  * 傳進來的函式每次都是新的，所以不比較它們（它們用的都是會拿最新狀態的寫法）。
  */
 export const PasteBox = memo(PasteBoxImpl, (a, b) =>
-  a.label === b.label && a.col === b.col && a.selected === b.selected && a.fontSlot === b.fontSlot && a.required === b.required && a.minRows === b.minRows && a.skip === b.skip && a.skipSrc === b.skipSrc);
+  a.label === b.label && a.col === b.col && a.selected === b.selected && a.fontSlot === b.fontSlot && a.required === b.required && a.minRows === b.minRows && a.skip === b.skip && a.skipSrc === b.skipSrc && !a.rowOps === !b.rowOps && !a.onEditRow === !b.onEditRow);
 
-function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, onSelect, fontSlot, required, minRows, atBottom, skip, skipSrc }: Props) {
+function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, onSelect, fontSlot, required, minRows, atBottom, skip, skipSrc, rowOps, onEditRow }: Props) {
   const g = useContext(GridCtx);
   // 還沒貼：顯示 20 行空白；有給 minRows 時補到那麼多行。補上的行跟一般的行一樣操作，改了之後才變成真的
   const realN = real?.rows.length ?? 0;
@@ -228,8 +245,14 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
     onChange(clearRows(col, colSel ? col.rows.map((_, i) => i) : selRows));
   };
   const remove = () => {
-    if (colSel) { onChange(null); onSelect('col'); return; }
+    if (colSel) { if (rowOps) clear(); else onChange(null); onSelect('col'); return; }
     if (!selRows.length) return;
+    if (rowOps) {
+      const at = minOf(selRows);
+      rowOps.remove(selRows);
+      onSelect({ rows: [at], anchor: at });
+      return;
+    }
     const next = deleteRows(col, selRows);
     onChange(next.rows.length ? next : null);
     const at = Math.min(minOf(selRows), next.rows.length - 1);
@@ -238,14 +261,15 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
   const insert = () => {
     if (!selRows.length) return;
     const at = maxOf(selRows);
-    onChange(insertRow(col, at));
+    if (rowOps) rowOps.insert(at); else onChange(insertRow(col, at));
     setEditing({ i: at + 1, text: '' });
     onSelect({ rows: [at + 1], anchor: at + 1 });
   };
 
   const act = (kind: string) => {
     setMenu(null);
-    if (kind === 'edit' && selRows.length) setEditing({ i: selRows[0], text: rows[selRows[0]] });
+    if (kind === 'edit' && selRows.length && onEditRow) onEditRow(selRows[0]);
+    else if (kind === 'edit' && selRows.length) setEditing({ i: selRows[0], text: rows[selRows[0]] });
     if (kind === 'clear') clear();
     if (kind === 'delete') remove();
     if (kind === 'insert') insert();
@@ -270,6 +294,58 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
     onSelect({ rows: range(from, i), anchor: from });
   };
 
+  // ---- 鍵盤：上下移動、左右換欄；Shift 延伸選取，Ctrl 跳到頭尾，Ctrl+A 全選，Enter／F2 編輯 ----
+  const reveal = (i: number) => {
+    if (g) { g.reveal(i); return; }
+    const el = boxRef.current;
+    if (!el) return;
+    if (i * rowH < el.scrollTop) el.scrollTop = i * rowH;
+    else if ((i + 1) * rowH + PAD * 2 > el.scrollTop + el.clientHeight) el.scrollTop = (i + 1) * rowH + PAD * 2 - el.clientHeight;
+  };
+  const pickRow = (i: number) => {
+    const at = Math.max(0, Math.min(i, rows.length - 1));
+    onSelect({ rows: [at], anchor: at });
+    focusSink();
+    reveal(at);
+  };
+  useEffect(() => { if (input.current) sinks.set(input.current, pickRow); });
+  /** 選取範圍正在移動的那一端（另一端是 anchor） */
+  const headRow = () => {
+    if (!selected || selected === 'col' || !selRows.length) return -1;
+    const lo = minOf(selRows), hi = maxOf(selRows);
+    return selected.anchor <= lo ? hi : selected.anchor >= hi ? lo : selected.anchor;
+  };
+  const onKey = (ev: React.KeyboardEvent) => {
+    if (ev.altKey) return;
+    const ctrl = ev.ctrlKey || ev.metaKey;
+    const n = rows.length;
+    const stop = () => { ev.preventDefault(); ev.stopPropagation(); };
+    if (ctrl && ev.code === 'KeyA') { stop(); if (realN) onSelect({ rows: range(0, realN - 1), anchor: 0 }); return; }
+    const head = headRow();
+    const page = Math.max(1, Math.floor((vH - HEAD) / rowH) - 1);
+    const last = Math.max(0, (realN || n) - 1);
+    const to = ev.key === 'ArrowUp' ? (ctrl ? 0 : head - 1) : ev.key === 'ArrowDown' ? (ctrl ? Math.max(last, head) : head + 1)
+      : ev.key === 'PageUp' ? head - page : ev.key === 'PageDown' ? head + page
+      : ev.key === 'Home' ? 0 : ev.key === 'End' ? Math.max(last, head) : null;
+    if (to !== null && n) {
+      stop();
+      const at = Math.max(0, Math.min(to, n - 1));
+      if (ev.shiftKey && head >= 0 && selected && selected !== 'col') { onSelect({ rows: range(selected.anchor, at), anchor: selected.anchor }); reveal(at); } else pickRow(at);
+      return;
+    }
+    if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !ev.shiftKey) {
+      stop();
+      const all = [...(input.current?.closest('.dialog')?.querySelectorAll('.pb-sink') ?? [])];
+      const next = all[all.indexOf(input.current!) + (ev.key === 'ArrowLeft' ? -1 : 1)];
+      if (next) sinks.get(next)?.(Math.max(0, head));
+      return;
+    }
+    if (ctrl || (!colSel && !selRows.length)) return;
+    if ((ev.key === 'Enter' || ev.key === 'F2') && selRows.length) { stop(); const i = Math.max(0, head); onSelect({ rows: [i], anchor: i }); setEditing({ i, text: rows[i] }); return; }
+    if (ev.key === 'Backspace') { ev.preventDefault(); clear(); }
+    if (ev.key === 'Delete') { ev.preventDefault(); remove(); }
+  };
+
   return (
     <div style={g ? { display: 'contents' } : { minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
       {/* 在 PasteGrid 裡：標題固定在上面，底下的行捲到它後面 */}
@@ -282,7 +358,7 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: fz(11.5), color: 'var(--mute)' }}>
           {real && <>{tx('pastebox.003', { n: realN })}
-            <button type="button" className="ib" aria-label={tx('pastebox.004', { label })} title={tx('pastebox.005')} onClick={() => onChange(null)}
+            <button type="button" className="ib" aria-label={tx('pastebox.004', { label })} title={tx('pastebox.005')} onClick={() => { if (rowOps) change(real && clearRows(real, real.rows.map((_, i) => i))); else onChange(null); }}
               style={{ width: 22, height: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'transparent', border: 0, borderRadius: 5, color: 'var(--mute)' }}>
               <IconWinClose size={10} sw={1.4} />
             </button></>}
@@ -321,12 +397,7 @@ function PasteBoxImpl({ label, col: real, onPaste, onChange: change, selected, o
           </div>
         )}
         <textarea ref={input} className="pb-sink" aria-label={label} value="" onChange={() => {}} onPaste={handlePaste} onCopy={handleCopy} spellCheck={false}
-          onKeyDown={(ev) => {
-            if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-            if (!colSel && !selRows.length) return;
-            if (ev.key === 'Backspace') { ev.preventDefault(); clear(); }
-            if (ev.key === 'Delete') { ev.preventDefault(); remove(); }
-          }}
+          onKeyDown={onKey}
           style={{ position: 'absolute', left: 0, top: 0, width: 1, height: 1, padding: 0, border: 0, opacity: 0, resize: 'none', pointerEvents: 'none' }} />
         {from > 0 && <div style={{ height: from * rowH }} />}
         {rows.slice(from, to).map((r, k) => { const i = from + k; return (

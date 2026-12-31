@@ -3,9 +3,8 @@ import { useEffect, useState } from 'react';
 import { currentProjectOf, termTarget, useStore } from '../state/store';
 import { DictPicker, NEW, ProjectPicker, firstDict, nameError, picked } from './Pickers';
 import { PasteBox, PasteGrid, type BoxSel } from './PasteBox';
-import { dragWindow } from './windowDrag';
 import { handleUndoKeys, useUndoable } from './useUndo';
-import { alignGrow, fitsRows, pasteColumns, type Col } from '../model/paste';
+import { alignGrow, deleteRowsAll, fitsRows, insertRowAll, pasteColumns, setRowAll, type Col } from '../model/paste';
 import { IconWinClose } from './icons';
 import { DictGear, SkipInsertButton } from './TermDialog';
 import { fz } from '../model/fonts';
@@ -50,6 +49,19 @@ export function DictPasteDialog() {
     cols.commit({ ...cols.current.current, ...out });
   };
 
+  // 同一列的原文、譯文、備註是同一條：刪除、插入都整列一起；右鍵「編輯」打開編輯詞條的視窗
+  const rowOps = {
+    remove: (rows: number[]) => cols.commit(deleteRowsAll(cols.current.current, rows)),
+    insert: (after: number) => cols.commit(insertRowAll(cols.current.current, after)),
+  };
+  const editRow = (i: number) => {
+    const at = cols.current.current;
+    set({ termDraft: { id: null, term: at.src?.rows[i] ?? '', en: at.tgt?.rows[i] ?? '', note: at.note?.rows[i] ?? '', proj: '', dict: '', local: {
+      fixed: true, remove: () => rowOps.remove([i]),
+      save: (d) => cols.commit(setRowAll(cols.current.current, i, { src: d.term, tgt: d.en, note: d.note })),
+    } } });
+  };
+
   const projName = picked(projSel, newProj);
   const dictName = picked(target, newName);
   const pickProject = (v: string) => { setProjSel(v); setTarget(v === NEW ? NEW : firstDict(v)); };
@@ -66,7 +78,7 @@ export function DictPasteDialog() {
   const canSave = !error && !!projName && !!dictName && (pairs.length > 0 || blank);
 
   return (
-    <div className="scrim" style={{ zIndex: 45 }} onMouseDown={dragWindow}
+    <div className="scrim" style={{ zIndex: 45 }}
       onKeyDown={(ev) => handleUndoKeys(ev, () => { if (cols.undo()) setSelRow(null); }, () => { if (cols.redo()) setSelRow(null); })}>
       <div role="dialog" aria-modal="true" aria-labelledby="verso-dict-paste-title" className="dialog"
         style={{ width: 840, height: 560, maxWidth: 'calc(100% - 48px)', maxHeight: 'calc(100% - 48px)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
@@ -93,11 +105,11 @@ export function DictPasteDialog() {
             <SkipInsertButton />
           </div>
           <PasteGrid columns="1fr 1fr 1fr" style={{ flexGrow: 1 }}>
-            <PasteBox label={tx('dictpaste.006')} col={src} skip="src" minRows={tailRows} onChange={setSrc} onPaste={(v, st) => spread('src', v, st)}
+            <PasteBox label={tx('dictpaste.006')} col={src} skip="src" minRows={tailRows} rowOps={rowOps} onEditRow={editRow} onChange={setSrc} onPaste={(v, st) => spread('src', v, st)}
               selected={selRow?.key === 'src' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'src', sel })} />
-            <PasteBox label={tx('dictpaste.007')} col={tgt} skip="tgt" skipSrc={src} minRows={tailRows} onChange={setTgt} onPaste={(v, st) => spread('tgt', v, st)}
+            <PasteBox label={tx('dictpaste.007')} col={tgt} skip="tgt" skipSrc={src} minRows={tailRows} rowOps={rowOps} onEditRow={editRow} onChange={setTgt} onPaste={(v, st) => spread('tgt', v, st)}
               selected={selRow?.key === 'tgt' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'tgt', sel })} />
-            <PasteBox label={tx('pastecol.004')} col={note} minRows={tailRows} onChange={setNote} onPaste={(v, st) => spread('note', v, st)}
+            <PasteBox label={tx('pastecol.004')} col={note} minRows={tailRows} rowOps={rowOps} onEditRow={editRow} onChange={setNote} onPaste={(v, st) => spread('note', v, st)}
               selected={selRow?.key === 'note' ? selRow.sel : null} onSelect={(sel) => setSelRow(sel === null ? null : { key: 'note', sel })} />
           </PasteGrid>
         </div>
