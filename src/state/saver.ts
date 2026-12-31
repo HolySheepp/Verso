@@ -20,9 +20,11 @@ import { DEFAULT_QS } from '../model/quickSearch';
 import { DEFAULT_DICT } from '../model/skipTerm';
 import { dictKey, newFileId, type CustomMark, type DictInfo, type FileDoc, type GlossaryTerm, type ProjectData } from '../model/types';
 import { startTm } from './tm';
+import { emptyFiling } from '../model/filing';
+import { dictCtxOf, watchDone } from './filing';
 import { applyPlaces, hasPlace, rememberPlaces, startPlaces, trimPlacesLater } from './places';
 import { movePos } from '../model/places';
-import { aiAllows, DEFAULT_GENERAL, currentOf, currentProjectOf, dictEnabledIn, showToast, useStore, type SaveError } from './store';
+import { aiAllows, DEFAULT_GENERAL, currentOf, showToast, useStore, type SaveError } from './store';
 import { applyLang, setPacks, systemLang } from '../i18n/lang';
 import { setIdMarks } from '../i18n';
 import { appLangDir, copyOldPacks, readLangPacks } from '../data/langpacks';
@@ -178,10 +180,10 @@ function watchDictLoads() {
     const opened = (s.manageDictsOpen && !prev.manageDictsOpen) || (s.manageProjectsOpen && !prev.manageProjectsOpen)
       || (s.dictPasteOpen && !prev.dictPasteOpen) || (!!s.termDraft && !prev.termDraft) || (!!s.moveTarget && !prev.moveTarget);
     if (opened) { void loadAllDicts(); return; }
-    if (s.project.dicts === prev.project?.dicts && s.file === prev.file && s.dictOverrides === prev.dictOverrides && s.cloudMode === prev.cloudMode) return;
+    if (s.project.dicts === prev.project?.dicts && s.file === prev.file && dictCtxOf(s) === dictCtxOf(prev) && s.cloudMode === prev.cloudMode) return;
     if (!s.project.dicts.some((d) => d.unloaded)) return;
-    const cur = currentProjectOf(s);
-    void loadDictContents(s.project.dicts.filter((d) => d.unloaded && dictEnabledIn(cur, s.dictOverrides, d)));
+    const ctx = dictCtxOf(s);
+    void loadDictContents(s.project.dicts.filter((d) => d.unloaded && ctx.on(d)));
   });
 }
 
@@ -447,7 +449,7 @@ async function persistConfig(patch: Partial<AppConfig> = {}) {
   config = {
     ...config, ...patch,
     saveRoot: s.saveRoot, autosaveMin: s.autosaveMin, uiLang: s.uiLang, devMode: s.devMode, showIds: s.showIds, aiEnabled: s.aiEnabled, setOpen: s.setOpen, localFilters: s.localFilters, localFilterSets: s.localFilterSets, lastDict: s.lastDict, aiSkillTranslate: s.aiSkillTranslate, aiSkillVerify: s.aiSkillVerify, aiExtra: s.aiExtra, theme: s.theme, accent: s.accent, customAccents: s.customAccents, rainbowUnlocked: s.rainbowUnlocked, fonts: s.fonts, recentFonts: s.recentFonts,
-    shortcuts: s.shortcuts, checkSettings: s.checkSettings, checksOn: s.checksOn, workBoxes: s.workBoxes, workFit: s.workFit, workH: s.workH ?? undefined, workSplit: s.workSplit, workLayout: s.workLayout, dictOverrides: s.dictOverrides, tmMin: s.tmMin, tmAuto: s.tmAuto, quickSearch: s.quickSearch, dictSettings: s.dictSettings, tmOverrides: s.tmOverrides, general: s.general, collapsedProjects: s.collapsedProjects, colWidths: s.colWidths, finishLine: s.finishLine, lengthPresets: s.lengthPresets,
+    shortcuts: s.shortcuts, checkSettings: s.checkSettings, checksOn: s.checksOn, workBoxes: s.workBoxes, workFit: s.workFit, workH: s.workH ?? undefined, workSplit: s.workSplit, workLayout: s.workLayout, dictOverrides: s.dictOverrides, dictPersonal: s.dictPersonal, filing: s.filing, fileOrder: s.fileOrder, tmMin: s.tmMin, tmAuto: s.tmAuto, quickSearch: s.quickSearch, dictSettings: s.dictSettings, tmOverrides: s.tmOverrides, general: s.general, collapsedProjects: s.collapsedProjects, colWidths: s.colWidths, finishLine: s.finishLine, lengthPresets: s.lengthPresets,
   };
   try { await saveConfig(config); } catch { /* 設定存不下不影響使用 */ }
   // 啟動畫面用：下次一開就知道要鋪什麼底色
@@ -512,6 +514,9 @@ export async function startApp(boots: Boot[] = []) {
     shortcuts: config.shortcuts ? { input: { ...st.shortcuts.input, ...migrateSheets(config.shortcuts.input) }, list: { ...st.shortcuts.list, ...migrateSheets(migrateList(config.shortcuts.list)) } } : st.shortcuts,
     checkSettings: config.checkSettings ? { ...st.checkSettings, ...config.checkSettings } : st.checkSettings,
     dictOverrides: config.dictOverrides ?? {},
+    dictPersonal: config.dictPersonal ?? {},
+    filing: { ...emptyFiling(), ...config.filing },
+    fileOrder: config.fileOrder ?? [],
     tmMin: config.tmMin ?? 65,
     tmAuto: config.tmAuto ?? false,
     quickSearch: config.quickSearch ? { ...DEFAULT_QS, ...config.quickSearch } : DEFAULT_QS,
@@ -609,6 +614,7 @@ function watch() {
   if (watching) return;
   watching = true;
   watchDictLoads();
+  watchDone();
 
   // 換語言：之後的文字都用新語言（畫面由 App 整個重畫）
   useStore.subscribe((s, prev) => { if (s.uiLang !== prev.uiLang) applyLang(s.uiLang); });
@@ -638,7 +644,7 @@ function watch() {
     }
     // 設定改了就存到設定檔
     if (s.theme !== prev.theme || s.accent !== prev.accent || s.customAccents !== prev.customAccents || s.rainbowUnlocked !== prev.rainbowUnlocked || s.fonts !== prev.fonts || s.recentFonts !== prev.recentFonts || s.shortcuts !== prev.shortcuts || s.checkSettings !== prev.checkSettings
-      || s.dictOverrides !== prev.dictOverrides || s.tmMin !== prev.tmMin || s.tmAuto !== prev.tmAuto || s.quickSearch !== prev.quickSearch || s.dictSettings !== prev.dictSettings || s.tmOverrides !== prev.tmOverrides || s.general !== prev.general || s.collapsedProjects !== prev.collapsedProjects || s.colWidths !== prev.colWidths || s.finishLine !== prev.finishLine || s.checksOn !== prev.checksOn || s.workBoxes !== prev.workBoxes || s.workFit !== prev.workFit || s.workH !== prev.workH || s.workSplit !== prev.workSplit || s.workLayout !== prev.workLayout || s.lengthPresets !== prev.lengthPresets || s.autosaveMin !== prev.autosaveMin || s.saveRoot !== prev.saveRoot || s.uiLang !== prev.uiLang || s.devMode !== prev.devMode || s.showIds !== prev.showIds || s.aiEnabled !== prev.aiEnabled || s.setOpen !== prev.setOpen || s.localFilters !== prev.localFilters || s.localFilterSets !== prev.localFilterSets || s.lastDict !== prev.lastDict || s.aiSkillTranslate !== prev.aiSkillTranslate || s.aiSkillVerify !== prev.aiSkillVerify || s.aiExtra !== prev.aiExtra) {
+      || s.dictOverrides !== prev.dictOverrides || s.dictPersonal !== prev.dictPersonal || s.filing !== prev.filing || s.fileOrder !== prev.fileOrder || s.tmMin !== prev.tmMin || s.tmAuto !== prev.tmAuto || s.quickSearch !== prev.quickSearch || s.dictSettings !== prev.dictSettings || s.tmOverrides !== prev.tmOverrides || s.general !== prev.general || s.collapsedProjects !== prev.collapsedProjects || s.colWidths !== prev.colWidths || s.finishLine !== prev.finishLine || s.checksOn !== prev.checksOn || s.workBoxes !== prev.workBoxes || s.workFit !== prev.workFit || s.workH !== prev.workH || s.workSplit !== prev.workSplit || s.workLayout !== prev.workLayout || s.lengthPresets !== prev.lengthPresets || s.autosaveMin !== prev.autosaveMin || s.saveRoot !== prev.saveRoot || s.uiLang !== prev.uiLang || s.devMode !== prev.devMode || s.showIds !== prev.showIds || s.aiEnabled !== prev.aiEnabled || s.setOpen !== prev.setOpen || s.localFilters !== prev.localFilters || s.localFilterSets !== prev.localFilterSets || s.lastDict !== prev.lastDict || s.aiSkillTranslate !== prev.aiSkillTranslate || s.aiSkillVerify !== prev.aiSkillVerify || s.aiExtra !== prev.aiExtra) {
       clearTimeout(configTimer);
       configTimer = setTimeout(() => void persistConfig(), 400);
     }

@@ -14,7 +14,8 @@ import { TextMarks } from './TextMarks';
 import { useSearchCtx } from '../state/useSearchCtx';
 import { AdvOptions, SearchModeSwitch } from './AdvSearch';
 import { FunnelIcon, StateBox } from './FilterPanel';
-import { currentOf, hitSrc, skillHits, shownSrc, currentProjectOf, dictEnabledIn, overrideKey, searchHit, useStore, useStorePick, type SideTab, currentFileStd, isShown, dictDefaultOn, ensureUserName } from '../state/store';
+import { dictCtxOf, resetMyDicts, toggleMyDict } from '../state/filing';
+import { currentOf, hitSrc, skillHits, shownSrc, currentProjectOf, searchHit, useStore, useStorePick, type SideTab, currentFileStd, isShown, ensureUserName } from '../state/store';
 import { CommentsPanel } from './comments/CommentsPanel';
 import { CompactCtx, compactCard, shrink } from './compact';
 import { useContext } from 'react';
@@ -106,11 +107,11 @@ const DICT_BATCH = 50;
 
 function DictTab() {
   // 只訂閱字典分頁用得到的值：打譯文時這些都不變，這一頁就不會重畫
-  const { glossary, dicts, dq, overrides, current, uid, src } = useStore(useShallow((s) => ({
+  const { glossary, dicts, dq, ctx, current, uid, src } = useStore(useShallow((s) => ({
     glossary: s.project!.glossary,
     dicts: s.project!.dicts,
     dq: s.dictQuery,
-    overrides: s.dictOverrides,
+    ctx: dictCtxOf(s),
     current: currentProjectOf(s),
     uid: currentOf(s).entry?.uid ?? '',
     src: hitSrc(s),
@@ -121,9 +122,9 @@ function DictTab() {
   const [pickOpen, setPickOpen] = useState(false);
   const [dictMenu, setDictMenu] = useState<{ d: DictInfo; x: number; y: number } | null>(null);
   const q = dq.trim(), ql = q.toLowerCase();
-  const isOn = (d: DictInfo) => dictEnabledIn(current, overrides, d);
+  const isOn = (d: DictInfo) => ctx.on(d);
   // 只查啟用中的字典；字典內容或開關變了才重算
-  const on = useMemo(() => new Set(dicts.filter(isOn).map((d) => dictKey(d.project, d.name))), [dicts, overrides, current]);
+  const on = useMemo(() => new Set(dicts.filter(isOn).map((d) => dictKey(d.project, d.name))), [dicts, ctx]);
   const active = useMemo(() => glossary.filter((g) => on.has(dictKey(g.proj, g.dict))), [glossary, on]);
   // 命中：和工作欄共用同一份啟用中的詞條，字典整理和命中結果都只算一次
   const hitTerms = useActiveTerms();
@@ -163,14 +164,6 @@ function DictTab() {
   // 目前專案的字典排最前面，再來是共用，其他照原本順序
   const rank = (d: DictInfo) => (d.project === current ? 0 : d.project === SHARED ? 1 : 2);
   const sorted = [...dicts].sort((a, b) => rank(a) - rank(b));
-  const toggleDict = (d: DictInfo) => {
-    const k = overrideKey(current, d);
-    const auto = dictDefaultOn(current, d);
-    const next = { ...overrides };
-    // 跟預設一樣就不必記
-    if (!isOn(d) === auto) delete next[k]; else next[k] = !isOn(d);
-    set({ dictOverrides: next });
-  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -216,9 +209,15 @@ function DictTab() {
                 {cloudMode && <ProjTag name={d.cloud ? tx('dict.cloud') : tx('dict.local')} />}
                 <ProjTag name={d.project} />
                 <input type="checkbox" role="switch" className="switch" aria-label={d.project + ' ' + d.name}
-                  checked={on.has(dictKey(d.project, d.name))} onChange={() => toggleDict(d)} />
+                  checked={on.has(dictKey(d.project, d.name))} onChange={() => toggleMyDict(d)} />
               </label>
             ))}
+            {dicts.some((d) => ctx.on(d) !== ctx.team(d)) && (
+              <button type="button" className="dd" onClick={resetMyDicts}
+                style={{ height: 30, padding: '0 8px', background: 'transparent', border: 0, borderRadius: 6, textAlign: 'left', color: 'var(--accent2)', fontSize: fz(12.5) }}>
+                {tx(cloudMode ? 'side.dictReset' : 'side.dictResetLocal')}
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -4,7 +4,9 @@
 // - 新增、修改、刪除詞條寫回那個頁簽（用內容找到那一列）；新增字典建新頁簽、改名改頁簽名、刪除字典刪頁簽
 import { tx } from '../../i18n';
 import { dictKey, type DictInfo, type GlossaryTerm } from '../../model/types';
-import { currentProjectOf, dictEnabledIn, showToast, useStore } from '../../state/store';
+import { showToast, useStore } from '../../state/store';
+import { dictCtxOf } from '../../state/filing';
+import { dictIdOps } from '../../model/filing';
 import { addTab, appendRows, deleteRows, deleteTab, errText, readTabs, renameTab, sidOf, tabGrids, writeRows } from './api';
 
 const DICT_HEAD = ['原文', '譯文', '備註'];
@@ -110,8 +112,8 @@ function applyDict(d: DictInfo, rows: string[][]) {
 export function loadEnabled() {
   const s = useStore.getState();
   if (!s.project || !s.cloudMode) return;
-  const cur = currentProjectOf(s);
-  const list = s.project.dicts.filter((d) => d.cloud && d.unloaded && d.cloud.gid >= 0 && dictEnabledIn(cur, s.dictOverrides, d));
+  const ctx = dictCtxOf(s);
+  const list = s.project.dicts.filter((d) => d.cloud && d.unloaded && d.cloud.gid >= 0 && ctx.on(d));
   if (list.length) void loadDicts(list);
 }
 
@@ -148,6 +150,8 @@ export function flushDicts(): Promise<void> {
         known.set(kOf(d.cloud!.sid, gid), { sid: d.cloud!.sid, gid, title: d.name, terms: new Map() });
         const p = useStore.getState().project!;
         useStore.setState({ project: { ...p, dicts: p.dicts.map((x) => (x.project === d.project && x.name === d.name && x.cloud?.gid === -1 ? { ...x, cloud: { sid: d.cloud!.sid, gid } } : x)) } });
+        // 建好分頁後字典的 ID 變了：設定裡先記的跟著換
+        if (d.did) useStore.getState().patchFiling(dictIdOps(useStore.getState().filingCloud, d.did, `${gid}@${d.cloud!.sid}`), true);
       } catch (e) { showToast(tx('cloud.writeFailed', { name: d.name, reason: errText(e) }), { warn: true }); }
     }
     const p = useStore.getState().project!;
@@ -208,7 +212,7 @@ export function watchDicts() {
     if (s.project.dicts !== prev.project.dicts || s.project.glossary !== prev.project.glossary) {
       if (s.project.dicts.some((d) => d.cloud)) { clearTimeout(timer); timer = setTimeout(() => void flushDicts(), 800); }
     }
-    if (s.project.dicts !== prev.project.dicts || s.dictOverrides !== prev.dictOverrides || s.file !== prev.file) loadEnabled();
+    if (s.project.dicts !== prev.project.dicts || dictCtxOf(s) !== dictCtxOf(prev) || s.file !== prev.file) loadEnabled();
   });
 }
 

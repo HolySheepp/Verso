@@ -523,6 +523,8 @@ export const EN: Partial<Record<TextKey, string>> = {
   'side.015': 'Paste into Glossary',
   'side.016': 'Manage Glossaries',
   'side.017': 'Active Glossaries',
+  'side.dictReset': 'Restore Team Settings',
+  'side.dictResetLocal': 'Restore File Settings',
   'side.018': 'Results: {n}',
   'side.020': 'No results for "{q}"',
   'side.021': '{n} matching {n|term|terms} in this entry',

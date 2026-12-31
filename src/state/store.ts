@@ -11,7 +11,9 @@ import { TGT_COL, cellKey, parseKey, rectKeys, type Cell, type CellCol } from '.
 import { DEFAULT_FONTS, type FontSettings } from '../model/fonts';
 import { defaultBindings, type ActionId, type Bindings, type ShortcutContext } from '../model/shortcuts';
 import { defaultCheckSettings, enabledIssues, normalizeDots, type CheckId, type CheckSettings, type Issue, setChecksEnabled } from '../model/checks';
-import { SHARED, dictKey, newFileId, projectTag, type CustomMark, type DictInfo, type Entry, type FileDoc, type GlossaryTerm, type MarkId, type Mode, type ProjectData, type Sheet } from '../model/types';
+import { applyFiling, catOf, emptyFiling, fileMeta, renameFiling, type Filing, type FilingOp } from '../model/filing';
+import { filingHook } from '../plugins/hooks';
+import { SHARED, dictKey, newFileId, projectTag, type CustomMark, type Entry, type FileDoc, type GlossaryTerm, type MarkId, type Mode, type ProjectData, type Sheet } from '../model/types';
 import { sortProjects, type RootConflict } from '../data/persist';
 import { DICT_DIR, safeName, sameName, sheetNameError } from '../model/names';
 import { compose, editsOf, type VEdit } from '../model/verify';
@@ -316,6 +318,13 @@ interface State {
   moveDir: 1 | -1 | 2;
   /** 手動開關字典：key 是「目前專案>專案/字典」，沒有設定的照預設（目前專案和共用的字典啟用） */
   dictOverrides: Record<string, boolean>;
+  /** 自己在字典頁籤改過的開關（檔案 ID → 字典 ID → 開關），只存在這台電腦；dictOverrides 是舊版按專案記的 */
+  dictPersonal: Record<string, Record<string, boolean>>;
+  /** 檔案分類、已完成、設定：本地檔案的（存在這台電腦）、雲端檔案的（資料表讀來的） */
+  filing: Filing;
+  filingCloud: Filing;
+  /** 檔案選單裡檔案、分類的順序（ID），只存在這台電腦 */
+  fileOrder: string[];
   /** 翻譯記憶：相似度下限（%） */
   tmMin: number;
   /** 翻譯記憶：100% 相符時自動填入譯文框 */
@@ -534,6 +543,8 @@ interface Actions {
   /** AI 做完：這次改過的條目合成一步復原（before 是改之前的樣子） */
   aiFinish(fid: string, sheet: number, before: Record<string, Entry>): void;
   /** 改某個標籤的設定（patch 合併；欄位是 undefined 就刪掉） */
+  /** 改檔案分類、設定；cloud 沒給就照目前的模式。雲端的會寫進資料表 */
+  patchFiling(ops: FilingOp[], cloud?: boolean): void;
   setTagSettings(tag: string, patch: Partial<import('../model/types').TagSettings>): void;
   redoSheet(): void;
   renameSheet(i: number, name: string): void;
@@ -549,8 +560,12 @@ export type Store = State & Actions;
 /** 檔案用的長度標準：檔案自己有設定就用檔案的，沒有就用專案設定的預設 */
 export function fileStdFor(p: ProjectData | null | undefined, f: FileDoc | undefined): StdValue | undefined {
   if (!f) return undefined;
+  // 自己選的 → 分類的 → 專案的
+  const st = useStore.getState();
+  const F = f.cloud ? st.filingCloud : st.filing;
+  const cat = fileMeta(F, f).std === 'project' ? undefined : catOf(F, f);
   // 雲端檔案：專案預設的長度標準記在雲端資料裡
-  return f.lengthStd ?? (f.cloud ? useStore.getState().cloudProjectStd[f.project] : p?.tagSettings?.[projectTag(f.project)]?.lengthStd);
+  return f.lengthStd ?? (cat ? F.cats[cat].std : undefined) ?? (f.cloud ? useStore.getState().cloudProjectStd[f.project] : p?.tagSettings?.[projectTag(f.project)]?.lengthStd);
 }
 /** 目前檔案用的長度標準 */
 export const currentFileStd = (s: Pick<State, 'project' | 'file' | 'sheetBy' | 'selBy'>) => fileStdFor(s.project, currentOf(s).fileDoc);
@@ -791,20 +806,6 @@ export function uniqueName(name: string, taken: string[]) {
 /** 目前檔案所屬的專案；還沒有檔案時是共用 */
 export function currentProjectOf(s: Pick<State, 'project' | 'file' | 'sheetBy' | 'selBy'>) {
   return s.project?.files.length ? currentOf(s).fileDoc.project : SHARED;
-}
-
-export const overrideKey = (current: string, d: DictInfo) => current + '>' + dictKey(d.project, d.name);
-
-/** 字典有沒有啟用：目前專案和共用的字典預設啟用，可以手動開關 */
-export function dictEnabled(s: Pick<State, 'project' | 'file' | 'sheetBy' | 'selBy' | 'dictOverrides'>, d: DictInfo) {
-  return dictEnabledIn(currentProjectOf(s), s.dictOverrides, d);
-}
-
-/** 同上，直接給目前專案與手動開關（只訂閱這兩個值的區塊用） */
-/** 沒手動開關時是否啟用：目前專案和共用的字典（本地、雲端都一樣）預設啟用；之後照使用者的勾選記住 */
-export const dictDefaultOn = (current: string, d: DictInfo) => d.project === current || d.project === SHARED;
-export function dictEnabledIn(current: string, overrides: Record<string, boolean>, d: DictInfo) {
-  return overrides[overrideKey(current, d)] ?? dictDefaultOn(current, d);
 }
 
 /** 目前的頁簽、條目位置 */
@@ -1314,6 +1315,10 @@ export const useStore = create<Store>((set, get) => {
     moveSeq: 0,
     moveDir: 1,
     dictOverrides: {},
+    dictPersonal: {},
+    filing: emptyFiling(),
+    filingCloud: emptyFiling(),
+    fileOrder: [],
     tmMin: 65,
     tmAuto: false,
     quickSearch: DEFAULT_QS,
@@ -2164,6 +2169,12 @@ export const useStore = create<Store>((set, get) => {
       set({ project: { ...p, projects: withProject(p.projects, to), files: p.files.map((x, j) => (j === i ? { ...x, project: to, name } : x)) } });
     },
 
+    patchFiling(ops, cloud = !!get().cloudMode) {
+      if (!ops.length) return;
+      if (cloud) { set({ filingCloud: applyFiling(get().filingCloud, ops) }); filingHook.write?.(ops); }
+      else set({ filing: applyFiling(get().filing, ops) });
+    },
+
     renameProject(from, to) {
       const p = get().project;
       if (!p || from === SHARED || !to || from === to || sameName(to, DICT_DIR) || p.projects.some((x) => x !== from && sameName(x, to))) return;
@@ -2184,6 +2195,7 @@ export const useStore = create<Store>((set, get) => {
           glossary: p.glossary.map((g) => (g.proj === from ? { ...g, proj: to } : g)),
         },
         collapsedProjects: get().collapsedProjects.map(r),
+        filing: renameFiling(get().filing, from, to),
       });
     },
 

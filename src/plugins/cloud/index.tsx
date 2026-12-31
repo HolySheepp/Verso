@@ -20,7 +20,8 @@ import { flushDicts, removeDicts, watchDicts } from './dicts';
 import { leaveProjects, writePresets } from './projects';
 import { ProjectsDialog } from './ProjectsDialog';
 import { SrcUpdateCloud, openSrcUpdate } from './SrcUpdateCloud';
-import { beforeExit, rowHook, tabHook } from '../hooks';
+import { beforeExit, filingHook, rowHook, tabHook } from '../hooks';
+import { clearFiling, flushFiling, writeFiling } from './filing';
 import type { VersoPlugin } from '../registry';
 import { builtinClient, useRate, errText, insertCol, login, loginStatus, logout, meta, moreLooks, LOOK_ROWS, readLooks, readLooksMany, readTabs, sidOf } from './api';
 import { allSheets, loadConfig, setConfig, toFields, toFieldMap, useCloud, type CloudSheet, type CloudTab } from './config';
@@ -44,6 +45,7 @@ const menuItem: React.CSSProperties = {
 async function changeTeam() {
   await flushAll();
   await flushDicts();
+  await flushFiling();
   removeDicts();
   await enterCloud();
 }
@@ -59,10 +61,12 @@ async function setCloud(on: boolean, step?: (p: number, text: string) => void) {
   } else {
     await flushAll();
     await flushDicts();
+  await flushFiling();
     useStore.getState().set({ cloudMode: false });
     // 雲端字典、雲端才有的專案拿掉，常用標準換回這台電腦的
     removeDicts();
     leaveProjects();
+    clearFiling();
     pickShown();
   }
 }
@@ -604,6 +608,7 @@ async function start(step: (p: number, text: string) => void) {
   watchStore();
   watchDicts();
   startTmSync();
+  filingHook.write = writeFiling;
   rowHook.fn = (kind, rows, count) => (kind === 'remove' ? removeRows(rows) : rowOp(kind, rows, count));
   tabHook.remove = tabRemove;
   tabHook.rename = tabRename;
@@ -612,7 +617,7 @@ async function start(step: (p: number, text: string) => void) {
   tabHook.srcUpdate = openSrcUpdate;
   beforeExit.add(rememberPos);
   // 寫回；寫不回去的（失敗、衝突還沒選）存進本機暫存，下次開啟再寫
-  beforeExit.add(async () => { try { await flushAll(); } finally { await saveCachesNow(); } });
+  beforeExit.add(async () => { try { await Promise.all([flushAll(), flushFiling()]); } finally { await saveCachesNow(); } });
   // 換條目、頁簽、檔案後稍等一下記下位置（當機也不會差太遠）
   let posTimer: ReturnType<typeof setTimeout> | undefined;
   useStore.subscribe((s, prev) => {

@@ -8,6 +8,7 @@ import { stdToText, textToStd, type LengthStd, type StdValue } from '../../model
 import { showToast, useStore, withProject } from '../../state/store';
 import { addTab, appendRows, deleteRows, errText, readTabs, sidOf, tabGrids, writeRows } from './api';
 import { dataSid, setConfig, useCloud } from './config';
+import { FILING_TAB, takeFiling } from './filing';
 import { patchTeam, TEAM_NAME_KEY } from './teams';
 
 export interface CloudProject { name: string; dictUrl: string; std?: StdValue }
@@ -31,10 +32,11 @@ export async function readProjects() {
   const did = dataSid();
   if (!did) { useCloud.setState({ projects: [] }); applyProjects(); return; }
   tabs = await tabGrids(did);
-  const want = [PROJ_TAB, SET_TAB].filter((t) => tabs.some((x) => x.title === t));
+  const want = [PROJ_TAB, SET_TAB, FILING_TAB].filter((t) => tabs.some((x) => x.title === t));
   const got = await readTabs(did, want);
   const pRows = want.includes(PROJ_TAB) ? got[want.indexOf(PROJ_TAB)] : [];
   const sRows = want.includes(SET_TAB) ? got[want.indexOf(SET_TAB)] : [];
+  takeFiling(want.includes(FILING_TAB) ? got[want.indexOf(FILING_TAB)] : []);
   projRows.clear();
   const projects: CloudProject[] = [];
   pRows.forEach((v, r) => {
@@ -109,7 +111,7 @@ function applyPresets(list: { name: string; std: LengthStd }[]) {
   if (JSON.stringify(useStore.getState().lengthPresets) !== presetsSig) useStore.setState({ lengthPresets: list });
 }
 
-async function ensureTab(title: string, head: string[]) {
+export async function ensureTab(title: string, head: string[]) {
   const did = dataSid();
   if (tabs.some((x) => x.title === title)) return;
   const gid = await addTab(did, title, head.length);

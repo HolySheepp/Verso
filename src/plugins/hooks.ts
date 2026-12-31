@@ -13,6 +13,9 @@ export const tabHook: {
   remove?: (i: number) => boolean;
 } = {};
 
+/** 雲端檔案的分類、設定改了：外掛寫進資料表 */
+export const filingHook: { write?: (ops: import('../model/filing').FilingOp[]) => void } = {};
+
 /** 軟體結束前要做完的事（例如雲端模式把還沒寫回的譯文寫回去）；每件最多等 8 秒 */
 export const beforeExit = new Set<() => Promise<void>>();
 

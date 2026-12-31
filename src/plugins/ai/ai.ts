@@ -18,7 +18,8 @@ import { PACK } from '../../i18n/lang';
 import { dictKey, projectTag, type Entry, type GlossaryTerm } from '../../model/types';
 import { findHits, findSkillHits, foldText } from '../../state/dictHits';
 import { hasBox, skipLabel, type SkipMatch } from '../../model/skipTerm';
-import { chainRows, checkText, fileStdFor, currentOf, currentProjectOf, dictEnabledIn, setsOn, shownSrc, showToast, useStore, withSugg } from '../../state/store';
+import { dictCtxOf } from '../../state/filing';
+import { chainRows, checkText, fileStdFor, currentOf, currentProjectOf, setsOn, shownSrc, showToast, useStore, withSugg } from '../../state/store';
 
 /** 整句換掉的程度：新舊譯文相似度低於這個，就放進「建議翻譯」，不放修改框 */
 const BIG_CHANGE = 0.5;
@@ -122,8 +123,9 @@ function activeTerms() {
   const s = useStore.getState();
   const p = s.project!;
   const current = currentProjectOf(s);
+  const ctx = dictCtxOf(s);
   // 字典功能關掉：不給 AI 字典
-  const on = new Set(s.dictSettings.on ? p.dicts.filter((d) => dictEnabledIn(current, s.dictOverrides, d)).map((d) => dictKey(d.project, d.name)) : []);
+  const on = new Set(s.dictSettings.on ? p.dicts.filter((d) => ctx.on(d)).map((d) => dictKey(d.project, d.name)) : []);
   return { terms: p.glossary.filter((g) => g.term.trim() && on.has(dictKey(g.proj, g.dict))), current };
 }
 

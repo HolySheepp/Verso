@@ -3,7 +3,8 @@
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { SHARED, dictKey, type DictInfo, type GlossaryTerm } from '../model/types';
-import { hitSrc, currentProjectOf, dictEnabledIn, skillHits, useStore } from './store';
+import { hitSrc, currentProjectOf, skillHits, useStore } from './store';
+import { dictCtxOf, type DictCtx } from './filing';
 import { stripTagDigits, tagSpans } from '../model/entrySets';
 import { compileSkip, findSkip, hasBox, type Nouns, type SkipMatch } from '../model/skipTerm';
 
@@ -18,31 +19,31 @@ export interface DictHit {
   skip?: SkipMatch[];
 }
 
-let lastActive: { glossary: GlossaryTerm[]; dicts: DictInfo[]; overrides: Record<string, boolean>; current: string; out: GlossaryTerm[] } | null = null;
+let lastActive: { glossary: GlossaryTerm[]; dicts: DictInfo[]; ctx: Pick<DictCtx, 'on'>; current: string; out: GlossaryTerm[] } | null = null;
 /**
  * 啟用中的詞條。輸入的參照都一樣就回傳同一個陣列：
  * 工作欄和字典側欄各自呼叫時拿到同一個，以陣列為 key 的整理快取才能共用，不必各做一次。
  */
-export function activeTermsOf(glossary: GlossaryTerm[], dicts: DictInfo[], overrides: Record<string, boolean>, current: string): GlossaryTerm[] {
+export function activeTermsOf(glossary: GlossaryTerm[], dicts: DictInfo[], ctx: Pick<DictCtx, 'on'>, current: string): GlossaryTerm[] {
   const l = lastActive;
-  if (l && l.glossary === glossary && l.dicts === dicts && l.overrides === overrides && l.current === current) return l.out;
-  const on = new Set(dicts.filter((d) => dictEnabledIn(current, overrides, d)).map((d) => dictKey(d.project, d.name)));
+  if (l && l.glossary === glossary && l.dicts === dicts && l.ctx === ctx && l.current === current) return l.out;
+  const on = new Set(dicts.filter((d) => ctx.on(d)).map((d) => dictKey(d.project, d.name)));
   const out = glossary.filter((g) => g.term.trim() && on.has(dictKey(g.proj, g.dict)));
-  lastActive = { glossary, dicts, overrides, current, out };
+  lastActive = { glossary, dicts, ctx, current, out };
   return out;
 }
 
 /** 啟用中的字典詞條；字典內容或開關變了才重算 */
 export function useActiveTerms(): GlossaryTerm[] {
-  const { glossary, dicts, overrides, current, on } = useStore(useShallow((s) => ({
+  const { glossary, dicts, ctx, current, on } = useStore(useShallow((s) => ({
     glossary: s.project!.glossary,
     dicts: s.project!.dicts,
-    overrides: s.dictOverrides,
+    ctx: dictCtxOf(s),
     current: currentProjectOf(s),
     on: s.dictSettings.on,
   })));
   // 字典功能關掉：沒有任何詞條（不命中、不插入）
-  return useMemo(() => (on ? activeTermsOf(glossary, dicts, overrides, current) : []), [glossary, dicts, overrides, current, on]);
+  return useMemo(() => (on ? activeTermsOf(glossary, dicts, ctx, current) : []), [glossary, dicts, ctx, current, on]);
 }
 
 /**

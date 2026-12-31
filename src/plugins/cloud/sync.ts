@@ -24,6 +24,7 @@ import { applyUpdate, similarity, type AlignRow, type NewRow } from '../../model
 import { insertCol, deleteCols } from './api';
 import { ENTRY_HEADERS, readUpd } from '../../data/xlsxio';
 import { toFields } from './config';
+import { clearFiling, flushFiling } from './filing';
 import type { FieldMap } from '../../model/importSel';
 import { textToStd, stdToText } from '../../model/length';
 import { backupPresets, ensureProjects, readProjects } from './projects';
@@ -1048,7 +1049,7 @@ export async function refreshAll(quiet = true, only?: string) {
   useCloud.setState({ syncing: true, syncError: '' });
   let ok = true;
   try {
-    if (!only) { try { await readShared(); ensureStubs(); await readProjects(); await reloadDicts(); } catch (e) { ok = false; useCloud.setState({ syncError: tx('cloud.loadFailed', { name: tx('cloud.dataUrl'), reason: errText(e) }) }); } }
+    if (!only) { try { await flushFiling(); await readShared(); await readProjects(); ensureStubs(); await reloadDicts(); } catch (e) { ok = false; useCloud.setState({ syncError: tx('cloud.loadFailed', { name: tx('cloud.dataUrl'), reason: errText(e) }) }); } }
     const cur = currentSid();
     if (cur) lastSeen.set(cur, Date.now());
     for (const sid of [...loaded]) {
@@ -1088,7 +1089,13 @@ export function ensureStubs() {
     const pr = progressOf(f.cloud.sid);
     return JSON.stringify(pr ?? null) === JSON.stringify(f.cloud.progress ?? null) ? f : { ...f, cloud: { ...f.cloud, progress: pr } };
   });
-  if (files.some((f, i) => f !== p.files[i])) useStore.setState({ project: { ...p, files } });
+  // 別人改了檔案的專案、長度標準：跟著改
+  const synced = files.map((f) => {
+    const x = f.cloud && sheets.find((y) => y.sid === f.cloud!.sid);
+    if (!x || (f.project === (x.project || SHARED) && stdToText(f.lengthStd) === stdToText(x.lengthStd))) return f;
+    return { ...f, project: x.project || SHARED, lengthStd: x.lengthStd };
+  });
+  if (synced.some((f, i) => f !== p.files[i])) asInternal(() => useStore.setState({ project: { ...useStore.getState().project!, files: synced } }));
   const add = sheets.filter((x) => !p.files.some((f) => f.fid === fidOf(x.sid))).map((x): FileDoc => ({
     fid: fidOf(x.sid), cloud: { sid: x.sid, stub: true, ...(progressOf(x.sid) ? { progress: progressOf(x.sid) } : {}) }, name: x.title || x.sid,
     project: x.project || SHARED, lengthStd: x.lengthStd,
@@ -1104,6 +1111,7 @@ function resetCloudFiles() {
   const oldProjects = useCloud.getState().projects.map((x) => x.name);
   // 先清掉清單和暫存，再拿掉檔案（不然會被當成「不小心不見的檔案」補回來）
   loaded.clear(); base.clear(); inflight.clear(); lastSeen.clear(); lastRead.clear();
+  clearFiling();
   localRemoved.clear(); fileData.clear(); fixFailed.clear(); filesRows.clear(); setsDirty.clear(); pendingNew.clear();
   setConfig({ sheets: [], hidden: [], last: undefined, lastPos: undefined });
   useCloud.setState({ shared: [], projects: [], conflicts: [], unsynced: false });
@@ -1167,11 +1175,13 @@ export async function enterCloud(step: (p: number, text: string) => void = () =>
     // 這台電腦之前自己設定、資料表裡還沒有的：補寫進去，別人也看得到
     const shared = useCloud.getState().shared;
     if (dataSid()) for (const x of useCloud.getState().cfg.sheets) if (!shared.some((y) => y.sid === x.sid)) await writeShared(x);
+    // 分類、已完成、不再使用：列出檔案之前先讀
+    backupPresets(); await readProjects();
   } catch (e) { showToast(tx('cloud.loadFailed', { name: tx('cloud.dataUrl'), reason: errText(e) }), { warn: true }); }
   ensureStubs();
   step(0.35, tx('cloud.boot2'));
   // 專案（字典檔、預設長度標準）、常用標準、雲端字典的頁簽名稱（勾選的才讀內容）
-  try { backupPresets(); await readProjects(); await listDicts(); loadEnabled(); } catch (e) { showToast(tx('cloud.loadFailed', { name: tx('cloud.dataUrl'), reason: errText(e) }), { warn: true }); }
+  try { await listDicts(); loadEnabled(); } catch (e) { showToast(tx('cloud.loadFailed', { name: tx('cloud.dataUrl'), reason: errText(e) }), { warn: true }); }
   const { last, lastPos } = useCloud.getState().cfg;
   // 上次的檔案不在了：留空（不自動換到別的檔案）
   if (last && fileOf(last)) selectSheet(last); else if (!last) pickShown();
@@ -1257,7 +1267,7 @@ export function watchStore() {
         // 收起組、條目串切割改了：記進資料表（大家共用）
         if (!internal && was && !was.cloud?.stub && !f.cloud?.stub && (was.filters !== f.filters || was.filterSets !== f.filterSets || f.sheets.some((sh) => { const o = was.sheets.find((x) => x.gid === sh.gid); return !!o && (o.groups !== sh.groups || o.chainCuts !== sh.chainCuts); }))) saveSetsSoon(sid);
         // 檔案的長度標準、專案改了：記進資料表（大家共用）
-        if (was && !f.cloud?.stub && !was.cloud?.stub && (stdToText(was.lengthStd) !== stdToText(f.lengthStd) || was.project !== f.project)) void saveSheetMeta(sid, f);
+        if (was && !f.cloud?.stub && !was.cloud?.stub && (stdToText(was.lengthStd) !== stdToText(f.lengthStd) || was.project !== f.project) && metaDiffers(sid, f)) void saveSheetMeta(sid, f);
       });
       // 換了存檔資料夾等整個重新載入時，雲端檔案不見了：放回去
       const lost = [...last.keys()].filter((sid) => !now.has(sid) && confOf(sid) && (loaded.has(sid) || last.get(sid)!.cloud?.stub));
@@ -1295,6 +1305,9 @@ export function watchStore() {
     }
   });
 }
+
+/** 跟記下來的設定不一樣嗎（別人改的、剛讀進來的不用再寫一次） */
+const metaDiffers = (sid: string, f: FileDoc) => { const c = confOf(sid); return !!c && (stdToText(c.lengthStd) !== stdToText(f.lengthStd) || (c.project || SHARED) !== f.project); };
 
 /** 檔案的長度標準、專案改了：更新這台電腦和資料表裡的設定（管理專案搬檔案也用） */
 export async function saveSheetMeta(sid: string, f: FileDoc) {

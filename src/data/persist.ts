@@ -44,6 +44,11 @@ export interface AppConfig {
   checkSettings?: CheckSettings;
   /** 手動開關過的字典（key 為「專案/字典」） */
   dictOverrides?: Record<string, boolean>;
+  /** 自己在字典頁籤改過的開關（檔案 ID → 字典 ID → 開關） */
+  dictPersonal?: Record<string, Record<string, boolean>>;
+  /** 本地檔案的分類、設定；檔案選單的順序 */
+  filing?: import('../model/filing').Filing;
+  fileOrder?: string[];
   tmMin?: number;
   tmAuto?: boolean;
   /** 快速搜尋（開發者選項） */

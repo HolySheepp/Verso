@@ -9,6 +9,7 @@ import { TmIndex, sameText, type TmMatch, type TmRow, type TermSpan } from '../m
 import { SHARED, type Entry, type FileDoc, type Sheet } from '../model/types';
 import { currentOf, currentProjectOf, setsOn, shownSrc, showToast, tmHook, useStore } from './store';
 import { fillTemplate, stripTagDigits } from '../model/entrySets';
+import { dictCtxOf, type DictCtx } from './filing';
 import { activeTermsOf, findHits } from './dictHits';
 
 /** 存檔資料夾裡的記憶檔名稱 */
@@ -240,7 +241,7 @@ function termFinder(): ((text: string) => TermSpan[]) | undefined {
   const s = useStore.getState();
   if (!s.project) return undefined;
   const current = currentProjectOf(s);
-  const terms = activeTermsOf(s.project.glossary, s.project.dicts, s.dictOverrides, current);
+  const terms = activeTermsOf(s.project.glossary, s.project.dicts, dictCtxOf(s), current);
   if (!terms.length) return undefined;
   // 高級詞條（有略過文字）不算：句式比對只用整段固定的詞
   return (text) => findHits(text, terms, current).filter((h) => !h.skip).flatMap((h) => h.spans.map((sp) => ({ start: sp.start, end: sp.end, ens: h.terms.map((t) => t.en) })));
@@ -260,8 +261,8 @@ export function currentMatches(): TmMatch[] {
   const src = skillFile(s) ? stripTagDigits(shownSrc(entry)) : shownSrc(entry);
   const current = currentProjectOf(s);
   const on = tmProjectsOn(current, s.tmOverrides, tmProjectList());
-  const key = [entry.uid, src, t.ver, s.tmMin, [...on].join('|'), s.project.glossary.length, s.dictOverrides === lastOverrides ? 0 : 1].join('\u0000');
-  lastOverrides = s.dictOverrides;
+  const key = [entry.uid, src, t.ver, s.tmMin, [...on].join('|'), s.project.glossary.length, dictCtxOf(s) === lastCtx ? 0 : 1].join('\u0000');
+  lastCtx = dictCtxOf(s);
   if (matchCache?.key === key) return matchCache.out;
   const terms = termFinder();
   if (terms !== lastTerms) { index.clearTerms(); lastTerms = terms; }
@@ -270,7 +271,7 @@ export function currentMatches(): TmMatch[] {
   return out;
 }
 let lastTerms: ((text: string) => TermSpan[]) | undefined;
-let lastOverrides: Record<string, boolean> | null = null;
+let lastCtx: DictCtx | null = null;
 
 /** 畫面用：目前條目的比對結果（記憶、條目、勾選、門檻變了才重算） */
 export function useTmMatches(): TmMatch[] {
@@ -281,7 +282,7 @@ export function useTmMatches(): TmMatch[] {
   useStore((s) => s.tmOverrides);
   useStore((s) => currentProjectOf(s));
   useStore((s) => s.project?.glossary);
-  useStore((s) => s.dictOverrides);
+  useStore(dictCtxOf);
   return currentMatches();
 }
 
